@@ -21,7 +21,10 @@ const intentFixtures = await readJson(
   "specs/wallet/fixtures/transaction-intents.v1.json"
 )
 const source = await readFile(path.join(projectRoot, registry.generatedFrom), "utf8")
-const sourceSha256 = createHash("sha256").update(source).digest("hex")
+// The shared v1 registry was fingerprinted on a CRLF checkout. Canonicalize
+// only pure LF checkouts; mixed newlines and all content changes must fail.
+const canonicalSource = source.includes("\r") ? source : source.replaceAll("\n", "\r\n")
+const sourceSha256 = createHash("sha256").update(canonicalSource).digest("hex")
 
 if (registry.version !== 1) fail("unsupported chain-registry version")
 if (registry.keyAlgorithm !== "secp256k1") fail("unexpected key algorithm")

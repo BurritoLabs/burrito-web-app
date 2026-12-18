@@ -8,6 +8,28 @@ import { expect, it } from "vitest"
 import { z } from "zod"
 
 const require = createRequire(import.meta.url)
+
+it("preserves Keplr coin amounts and unsigned SignDoc bytes on both networks", () => {
+  const { Coin } = require("@keplr-wallet/proto-types/cosmos/base/v1beta1/coin")
+  const { SignDoc } = require("@keplr-wallet/proto-types/cosmos/tx/v1beta1/tx")
+  for (const denom of ["uluna", "uusd"]) {
+    const coin = { denom, amount: "12345678900000000003" }
+    expect(Coin.decode(Coin.encode(coin).finish())).toEqual(coin)
+  }
+  for (const chainId of ["columbus-5", "phoenix-1"]) {
+    const doc = SignDoc.fromJSON({
+      chainId, accountNumber: "9007199254740993", bodyBytes: "AQI=", authInfoBytes: "AwQ="
+    })
+    const bytes = SignDoc.encode(doc).finish()
+    const decoded = SignDoc.decode(bytes)
+    expect(decoded.chainId).toBe(chainId)
+    expect(decoded.accountNumber.toString()).toBe("9007199254740993")
+    expect(Array.from(decoded.bodyBytes)).toEqual([1, 2])
+    expect(Array.from(decoded.authInfoBytes)).toEqual([3, 4])
+    expect(SignDoc.encode(decoded).finish()).toEqual(bytes)
+  }
+})
+
 const redirects = require("follow-redirects") as {
   http: {
     get: (url: string, options: Record<string, unknown>, callback: (response: import("node:http").IncomingMessage) => void) => import("node:http").ClientRequest
@@ -100,7 +122,7 @@ it("preserves the actual TypeScript project-service allowlist consumer and isola
     require: consumerRequire, exports: consumerExports, process, console, __filename: consumerPath, __dirname: dirname(consumerPath)
   })
   const match = consumerExports.fixtureMatch!
-  expect(consumerRequire("minimatch/package.json").version).toBe("11.0.1")
+  expect(consumerRequire("minimatch/package.json").version).toBe("11.0.10")
   expect(typeof consumerRequire("minimatch").Minimatch).toBe("function")
   for (const [path, patterns, expected] of [
     ["config.ts", ["*.ts"], true],
