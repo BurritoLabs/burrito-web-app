@@ -28,14 +28,19 @@ const setTheme = async (page: Page, theme: (typeof themes)[number]) => {
       .click()
   }
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme)
-  // Axe must sample the settled theme, not intermediate foreground/background
-  // colors in CSS transitions. Wait for actual finite animations, not a sleep.
-  await page.evaluate(async () => {
-    await document.fonts.ready
-    await Promise.allSettled(document.getAnimations()
-      .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-      .map((animation) => animation.finished))
-  })
+  // Axe must see settled colors. A paused or replaced animation's `finished`
+  // promise may never settle. Recheck the live document within the normal
+  // assertion timeout, including transitions started while fonts load.
+  await expect.poll(() => page.evaluate(() => {
+    const running = document.getAnimations().filter((animation) =>
+      animation.timeline === document.timeline &&
+      animation.playState === "running" &&
+      animation.playbackRate !== 0 &&
+      Number.isFinite(animation.effect?.getComputedTiming().endTime)
+    )
+    return { fonts: document.fonts.status, runningAnimations: running.length }
+  }), { message: `Waiting for the ${theme} theme to settle` })
+    .toEqual({ fonts: "loaded", runningAnimations: 0 })
 }
 
 const expectDialogSurface = async (dialog: Locator, surface: Locator = dialog) => {
