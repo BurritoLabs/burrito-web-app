@@ -197,8 +197,33 @@ describe("price provider fallbacks", () => {
       return new Response("unavailable", { status: 503 })
     }))
     expect(await fetchPrices()).toEqual({ luna: { usd: 0.2 }, lunc: { usd: 0.00006 }, ustc: { usd: 0.006 } })
+    expect(requested).toHaveLength(2)
     expect(requested.some((url) => url.includes("luna-terra-v2"))).toBe(false)
     expect(requested.some((url) => url.includes("/coins/markets"))).toBe(false)
+  })
+
+  it("starts independent quotes when the batch stalls and retires the stalled request", async () => {
+    vi.useFakeTimers()
+    let stalled: AbortSignal | undefined
+    const mock = vi.fn(async (input: string, init: RequestInit) => {
+      if (input.includes("/v1/finder/prices")) return json({ luna: { usd: 0.2 } })
+      if (input.includes("/simple/price")) {
+        stalled = init.signal as AbortSignal
+        return new Promise<Response>((_, reject) => {
+          stalled!.addEventListener("abort", () => reject(new Error("retired")), { once: true })
+        })
+      }
+      return json(paprikaTicker(input.includes("ust-terrausd") ? 0.006 : 0.00006, 1000))
+    })
+    vi.stubGlobal("fetch", mock)
+    const prices = fetchPrices()
+    await vi.advanceTimersByTimeAsync(349)
+    expect(mock).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await prices).toMatchObject({ luna: { usd: 0.2 }, lunc: { usd: 0.00006 }, ustc: { usd: 0.006 } })
+    expect(mock).toHaveBeenCalledTimes(4)
+    expect(stalled?.aborted).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it("rejects malformed/zero/negative prices and invalid optional fields", async () => {

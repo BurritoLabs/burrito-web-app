@@ -21,7 +21,7 @@ const MarketPairAssetIcon = ({
   size,
   priority = false
 }: MarketPairAssetIconProps) => {
-  const candidateKey = `${symbol}:${candidates.join("|")}`
+  const candidateKey = JSON.stringify([symbol, ...candidates])
   return (
     <MarketPairAssetIconInner
       key={candidateKey}
@@ -42,15 +42,19 @@ type MarketPairAssetIconInnerProps = {
 
 const MarketPairAssetIconInner = ({
   symbol,
-  candidates,
+  candidates: initialCandidates,
   size,
   priority
 }: MarketPairAssetIconInnerProps) => {
+  // The parent remounts on any source change. Equivalent arrays from price
+  // refreshes must not restart the deadline for a stalled remote image.
+  const [candidates] = useState(initialCandidates)
   const [index, setIndex] = useState(() => nextAvailableMarketIconIndex(candidates))
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(index < 0)
   const [nearViewport, setNearViewport] = useState(priority)
   const containerRef = useRef<HTMLSpanElement>(null)
+  const visible = priority || nearViewport
   const src = index >= 0 ? candidates[index] : undefined
   const currentSourceRef = useRef({ index, src })
   currentSourceRef.current = { index, src }
@@ -100,7 +104,7 @@ const MarketPairAssetIconInner = ({
   }, [priority])
 
   useEffect(() => {
-    if (!nearViewport || loaded || !src || !/^https?:\/\//i.test(src)) return
+    if (!visible || loaded || !src || !/^https?:\/\//i.test(src)) return
 
     const activeTimeout = {
       index,
@@ -119,7 +123,7 @@ const MarketPairAssetIconInner = ({
       globalThis.clearTimeout(activeTimeout.timerId)
       timeoutRef.current = null
     }
-  }, [advancePastFailedSource, index, loaded, nearViewport, src])
+  }, [advancePastFailedSource, index, loaded, visible, src])
 
   const markLoaded = (source: string, sourceIndex: number) => {
     const currentTimeout = timeoutRef.current
@@ -132,7 +136,7 @@ const MarketPairAssetIconInner = ({
     }
   }
 
-  const fallback = systemFallback ? (
+  const fallback = systemFallback && systemFallback !== src && !failed ? (
     <img
       aria-hidden="true"
       alt=""
@@ -167,10 +171,10 @@ const MarketPairAssetIconInner = ({
         flex: "0 0 auto"
       }}
     >
-      {fallback}
-      {!failed && src ? (
+      {visible && fallback}
+      {visible && !failed && src ? (
         <img
-          loading={priority || nearViewport ? "eager" : "lazy"}
+          loading="eager"
           fetchPriority={priority ? "high" : "auto"}
           src={src}
           alt={symbol}

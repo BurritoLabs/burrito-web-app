@@ -51,7 +51,15 @@ describe("market chart presentation", () => {
     const html = render({ isCandlesLoading: true, isCandlesError: true })
     expect(html).toContain('aria-label="LUNC/USTC 24h price chart"')
     expect(html).not.toContain("Try again")
-    expect(html).not.toContain("Loading recent swaps")
+    expect(html).not.toContain("Loading price chart")
+  })
+
+  it("distinguishes chart code failures from a quiet market or failed history request", () => {
+    const html = render({ hasCandles: false, chartUnavailable: true })
+    expect(html).toContain('role="alert"')
+    expect(html).toContain("Reload page")
+    expect(html).not.toContain("No observed swaps")
+    expect(html).not.toContain("Try again")
   })
 
   it("provides a retry action for failed first loads and disables empty-chart reset", () => {

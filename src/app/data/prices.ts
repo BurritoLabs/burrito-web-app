@@ -88,8 +88,10 @@ const setCachedPrices = (data: PriceMap) => {
   }
 }
 
-const requestJson = async (url: string): Promise<unknown> => {
+const requestJson = async (url: string, stop?: AbortSignal): Promise<unknown> => {
   const controller = new AbortController()
+  const cancel = () => controller.abort()
+  stop?.addEventListener("abort", cancel, { once: true })
   const timeout = globalThis.setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS)
   try {
     const response = await fetch(url, {
@@ -101,6 +103,7 @@ const requestJson = async (url: string): Promise<unknown> => {
     return await response.json()
   } finally {
     globalThis.clearTimeout(timeout)
+    stop?.removeEventListener("abort", cancel)
   }
 }
 
@@ -133,21 +136,30 @@ const loadPrices = async (): Promise<PriceMap> => {
   const ids = "terra-luna-2,terra-luna,terraclassicusd,terrausd"
   const simpleUrl = `${base}/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`
   const providers = [COINPAPRIKA_LUNA_URL, COINPAPRIKA_LUNC_URL, COINPAPRIKA_USTC_URL]
-  const responses = await Promise.allSettled([
-    ...keys.map((key, index) => result[key] ? Promise.resolve(undefined) : requestJson(providers[index])),
-    requestJson(simpleUrl)
-  ])
-  const simpleResult = responses[3]
-  const simple = record(simpleResult.status === "fulfilled" ? simpleResult.value : undefined)
   const simpleIds = ["terra-luna-2", "terra-luna", "terraclassicusd"]
-  keys.forEach((key, index) => {
-    if (result[key]) return
-    const response = responses[index]
-    const entry = paprikaEntry(response.status === "fulfilled" ? response.value : undefined)
-      ?? priceEntry(simple[simpleIds[index]])
-      ?? (key === "ustc" ? priceEntry(simple.terrausd) : undefined)
-    if (entry) result[key] = entry
-  })
+  // Give the single batch request a head start. A slow batch must not hold
+  // back independent quotes, and late responses must not replace fresh prices.
+  const stop = new AbortController()
+  const fill = (key: typeof keys[number], entry?: PriceEntry) => {
+    if (!entry || result[key]) return
+    result[key] = entry
+    if (complete(result)) stop.abort()
+  }
+  const batch = requestJson(simpleUrl, stop.signal).then(value => {
+    const simple = record(value)
+    keys.forEach((key, index) => fill(key, priceEntry(simple[simpleIds[index]])
+      ?? (key === "ustc" ? priceEntry(simple.terrausd) : undefined)))
+  }, () => undefined)
+  let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+  await Promise.race([batch, new Promise<void>(resolve => {
+    timer = globalThis.setTimeout(resolve, 350)
+  })])
+  globalThis.clearTimeout(timer)
+  if (!complete(result)) {
+    await Promise.allSettled([batch, ...keys.map(async (key, index) => {
+      if (!result[key]) fill(key, paprikaEntry(await requestJson(providers[index], stop.signal)))
+    })])
+  }
 
   if (!complete(result)) {
     try {

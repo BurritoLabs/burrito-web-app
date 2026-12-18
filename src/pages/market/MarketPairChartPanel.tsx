@@ -11,6 +11,7 @@ type MarketPairChartPanelProps = {
   chartPairLabel: string
   chartTooltipRef: RefObject<HTMLDivElement | null>
   hasCandles: boolean
+  chartUnavailable?: boolean
   isCandlesEnabled: boolean
   isCandlesError: boolean
   isCandlesLoading: boolean
@@ -46,6 +47,7 @@ const MarketPairChartPanel = ({
   chartPairLabel,
   chartTooltipRef,
   hasCandles,
+  chartUnavailable,
   isCandlesEnabled,
   isCandlesError,
   isCandlesLoading,
@@ -109,8 +111,13 @@ const MarketPairChartPanel = ({
 
     {!isCandlesEnabled ? (
       <div className={styles.chartFallback}>Chart unavailable until this pair has a valid price.</div>
+    ) : chartUnavailable ? (
+      <div className={styles.chartFallback} role="alert">
+        Price history is available, but the chart couldn’t load.
+        <button type="button" onClick={() => window.location.reload()}>Reload page</button>
+      </div>
     ) : isCandlesLoading && !hasCandles ? (
-      <div className={styles.chartFallback}>Loading recent swaps...</div>
+      <div className={styles.chartFallback} role="status">Loading price chart…</div>
     ) : isCandlesError && !hasCandles ? (
       <div className={styles.chartFallback} role="alert">
         Could not load the price chart.

@@ -253,6 +253,17 @@ const MarketPairDetails = () => {
   const navigate = useNavigate()
   const location = useLocation()
   const [timeframe, setTimeframe] = useState<Timeframe>("24h")
+  // Only the pair route needs this chunk. Fetch it while resolving pair
+  // metadata and history instead of serializing it behind the first candle.
+  const [chartLibrary, setChartLibrary] = useState<typeof import("lightweight-charts") | null>()
+  useEffect(() => {
+    let active = true
+    void import("lightweight-charts").then(
+      library => { if (active) setChartLibrary(library) },
+      () => { if (active) setChartLibrary(null) }
+    )
+    return () => { active = false }
+  }, [])
   const [tradePager, setTradePager] = useState<{ pair: string; limit: number }>({
     pair: "",
     limit: 25
@@ -1012,26 +1023,13 @@ const MarketPairDetails = () => {
   }, [candles])
 
   useEffect(() => {
-    if (!chartHostRef.current || !hasCandles) return undefined
+    if (!chartLibrary || !chartHostRef.current || !hasCandles) return undefined
 
     const host = chartHostRef.current
     const tooltipEl = chartTooltipRef.current
     const trendLineColor = "rgba(108, 236, 61, 0.98)"
     const trendLineSoft = "rgba(108, 236, 61, 0.36)"
-    let cancelled = false
-    let cleanupChart: (() => void) | undefined
-
-    void (async () => {
-      const {
-        CandlestickSeries,
-        ColorType,
-        HistogramSeries,
-        LineStyle,
-        TickMarkType,
-        createChart
-      } = await import("lightweight-charts")
-
-      if (cancelled) return
+    const { CandlestickSeries, ColorType, HistogramSeries, LineStyle, TickMarkType, createChart } = chartLibrary
 
     const chart = createChart(host, {
       autoSize: true,
@@ -1309,7 +1307,7 @@ const MarketPairDetails = () => {
     })
     resizeObserver.observe(host)
 
-    cleanupChart = () => {
+    return () => {
       hideTooltip()
       resizeObserver.disconnect()
       cancelAnimationFrame(resizeFrame)
@@ -1326,13 +1324,7 @@ const MarketPairDetails = () => {
         // ignore chart teardown race during route changes
       }
     }
-    })()
-
-    return () => {
-      cancelled = true
-      cleanupChart?.()
-    }
-  }, [chartPairId, hasCandles, timeframe])
+  }, [chartLibrary, chartPairId, hasCandles, timeframe])
 
   const loading = isPairsLoading || isPoolsLoading
 
@@ -1491,10 +1483,11 @@ const MarketPairDetails = () => {
           chartHostRef={chartHostRef}
           chartPairLabel={chartPairLabel}
           chartTooltipRef={chartTooltipRef}
-          hasCandles={candles.length > 0}
+          hasCandles={hasCandles && !!chartLibrary}
+          chartUnavailable={hasCandles && chartLibrary === null}
           isCandlesEnabled={Boolean(detail.pool.pair && detailPriceValue)}
           isCandlesError={isCandlesError}
-          isCandlesLoading={isCandlesLoading}
+          isCandlesLoading={isCandlesLoading || (hasCandles && chartLibrary === undefined)}
           latestObservedSwapAt={trades[0]?.timestamp}
           onRetryCandles={() => { void refetchCandles() }}
           onTimeframeChange={setTimeframe}
