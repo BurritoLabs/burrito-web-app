@@ -23,6 +23,8 @@ test("wallet connection dialog is named and contains keyboard focus", async ({ p
   await trigger.click()
   const dialog = page.getByRole("dialog", { name: "Connect wallet", exact: true })
   await expect(dialog).toBeVisible()
+  // Without a native wallet host, keep desktop discovery available.
+  await expect(dialog.getByRole("button", { name: /Burrito Wallet Extension/ })).toBeVisible()
   await expect(dialog).toBeFocused()
   const controls = dialog.locator('button:not([disabled]), a[href], [tabindex="0"]')
   await controls.last().focus()

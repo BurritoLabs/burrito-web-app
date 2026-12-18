@@ -180,7 +180,7 @@ test("mobile navigation and wallet panel remain operable", async ({ page }) => {
     .toBe("false")
 })
 
-test("iOS native bridge exposes and connects Burrito Wallet", async ({ page }) => {
+test("iOS native bridge exposes and connects Burrito Wallet", async ({ page, isMobile }, testInfo) => {
   await selectStoredChain(page, "lunc")
   await page.addInitScript(() => {
     const bridgeCalls: string[] = []
@@ -249,6 +249,12 @@ test("iOS native bridge exposes and connects Burrito Wallet", async ({ page }) =
     exact: true
   })
   await expect(nativeWallet).toBeEnabled()
+  const choices = page.getByRole("dialog", { name: "Connect wallet" })
+  await expect(choices.getByRole("button", { name: /Extension.*Unavailable/i })).toHaveCount(0)
+  if (isMobile) {
+    await expect(choices.getByRole("button", { name: "Keplr Mobile External app" })).toBeEnabled()
+  }
+  await page.screenshot({ path: testInfo.outputPath("native-wallet-choices.png") })
   await nativeWallet.click()
 
   await expect(page.getByText("Connected", { exact: true })).toBeVisible()

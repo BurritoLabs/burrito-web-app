@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom"
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { CopyAddressButton, ReceiveAddressQr } from "./ReceiveAddressControls"
 import styles from "./WalletAddressesModal.module.css"
 import { useWallet } from "./WalletContext"
 import { useAppChain } from "../appChainContext"
@@ -15,51 +16,8 @@ const shortenAddress = (address: string) =>
 const WalletAddressesModal = ({ open, onClose }: WalletAddressesModalProps) => {
   const { chain } = useAppChain()
   const { account } = useWallet()
-  const [copied, setCopied] = useState(false)
   const [showQr, setShowQr] = useState(false)
-  const [qrDataUrl, setQrDataUrl] = useState("")
-  const [qrError, setQrError] = useState(false)
-
   const address = account?.address ?? ""
-
-  useEffect(() => {
-    let isMounted = true
-
-    const buildQr = async () => {
-      if (!open || !address || !showQr) {
-        setQrDataUrl("")
-        setQrError(false)
-        return
-      }
-
-      try {
-        const { default: QRCode } = await import("qrcode")
-        const dataUrl = await QRCode.toDataURL(address, {
-          width: 280,
-          margin: 0,
-          color: {
-            dark: "#52C41A",
-            light: "#00000000",
-          },
-        })
-        if (isMounted) {
-          setQrDataUrl(dataUrl)
-          setQrError(false)
-        }
-      } catch {
-        if (isMounted) {
-          setQrDataUrl("")
-          setQrError(true)
-        }
-      }
-    }
-
-    buildQr()
-
-    return () => {
-      isMounted = false
-    }
-  }, [open, address, showQr])
 
   const canRender = open && typeof document !== "undefined"
   if (!canRender) return null
@@ -92,21 +50,17 @@ const WalletAddressesModal = ({ open, onClose }: WalletAddressesModalProps) => {
               {address ? shortenAddress(address) : "--"}
             </span>
             <div className={styles.addressActions}>
-              <button
-                type="button"
+              <CopyAddressButton
+                address={address}
+                chainId={chain.chainId}
                 className={styles.copyButton}
-                onClick={async () => {
-                  if (!address) return
-                  await navigator.clipboard.writeText(address)
-                  setCopied(true)
-                  window.setTimeout(() => setCopied(false), 2000)
-                }}
-              >
-                {copied ? "Copied" : "Copy"}
-              </button>
+                label="Copy"
+                duration={2000}
+              />
               <button
                 type="button"
                 className={styles.qrToggle}
+                disabled={!address}
                 onClick={() => setShowQr(true)}
                 aria-label="Show QR code"
               >
@@ -142,13 +96,11 @@ const WalletAddressesModal = ({ open, onClose }: WalletAddressesModalProps) => {
                   </button>
                   <div className={styles.qrTitle}>Wallet address</div>
                   <div className={styles.qrBox}>
-                    {qrDataUrl ? (
-                      <img src={qrDataUrl} alt="Wallet address QR code" />
-                    ) : (
-                      <div className={styles.qrStatus}>
-                        {qrError ? "QR code unavailable" : "Loading QR code..."}
-                      </div>
-                    )}
+                    <ReceiveAddressQr
+                      address={address}
+                      chainId={chain.chainId}
+                      statusClassName={styles.qrStatus}
+                    />
                   </div>
                   <div className={styles.qrAddress}>{address}</div>
                 </div>

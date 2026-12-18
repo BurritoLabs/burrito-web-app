@@ -202,7 +202,10 @@ test("a failed local diagnostic clear reports failure and can be retried", async
 test("privacy distinguishes local custody from lookup and deletion boundaries", async ({ page }) => {
   await page.goto("/privacy")
   const policy = page.locator("main article")
-  await expect(policy.locator("time")).toHaveAttribute("datetime", "2026-10-01")
+  await expect(policy.locator("time")).toHaveAttribute("datetime", "2026-12-18")
+  await expect(policy).toContainText("network, start time and public transaction hash")
+  await expect(policy).toContainText("up to 24 hours to check the original network")
+  await expect(policy).toContainText("does not sign or send the transaction again")
 
   const custody = policy.locator("section").filter({
     has: page.getByRole("heading", { name: "Non-custodial wallet", exact: true })

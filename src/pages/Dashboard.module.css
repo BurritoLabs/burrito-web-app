@@ -321,17 +321,32 @@
   overflow: visible;
 }
 
-.miniTrend {
+/* Keep one grid item through loading, delayed quotes and range changes.
+   The SVG must never paint into the market-cap row on tablet WebKit. */
+.trendSlot {
+  position: relative;
+  min-width: 0;
   min-height: 92px;
+  overflow: hidden;
+}
+
+.miniTrend,
+.chartUnavailable {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
 
 .chartUnavailable,
 .chartEmpty {
   display: grid;
   place-items: center;
-  min-height: 120px;
   color: var(--bui-color-text-muted);
   font-size: var(--font-size-small);
+}
+
+.chartEmpty {
+  min-height: 120px;
 }
 
 .chartGridLine {

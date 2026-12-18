@@ -22,6 +22,35 @@
   display: flex;
 }
 
+.selectionLimit {
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+  color: var(--bui-color-text-secondary);
+}
+
+.selectionCount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.selectionCount button {
+  flex-shrink: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--bui-color-text);
+  font: inherit;
+  font-weight: var(--bold);
+  cursor: pointer;
+}
+
+.selectionCount button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .actionButton {
   color: var(--chain-accent);
   margin-left: auto;
@@ -63,6 +92,14 @@
   max-height: 150px;
   overflow: auto;
   border-top: 0;
+}
+
+.choiceList {
+  max-height: clamp(190px, 30dvh, 320px);
+}
+
+.choiceList dl {
+  margin: 0;
 }
 
 .validatorRow {

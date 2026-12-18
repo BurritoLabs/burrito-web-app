@@ -448,7 +448,16 @@
 }
 
 .receivePanel {
-  padding-bottom: 40px;
+  padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  align-content: start;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.receivePanel .formContainer {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 
 .formContainer {
@@ -468,13 +477,6 @@
     radial-gradient(circle at top right, rgba(var(--active-chain-rgb), 0.16), transparent 48%),
     var(--card-bg);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--bui-color-text) 5%, transparent);
-}
-
-.receiveHeroCard {
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--bui-color-text) 5%, transparent), color-mix(in srgb, var(--bui-color-text) 2%, transparent)),
-    radial-gradient(circle at top right, rgba(92, 169, 255, 0.14), transparent 48%),
-    var(--card-bg);
 }
 
 .sendHeroTop {
@@ -921,9 +923,9 @@
 }
 
 .receiveQrCard,
-.receiveAddressCard,
 .receiveFacts {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 16px;
   border-radius: 18px;
@@ -932,10 +934,10 @@
 }
 
 .receiveQrHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr fit-content(30%);
+  align-items: center;
+  gap: 10px;
 }
 
 .receiveQrTitle {
@@ -952,19 +954,19 @@
 
 .receiveQrFrame {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  padding: 18px;
+  padding: 2px;
   border-radius: 18px;
-  background:
-    radial-gradient(circle at center, rgba(var(--active-chain-rgb), 0.12), transparent 68%),
-    color-mix(in srgb, var(--bui-color-text) 2%, transparent);
+  background: #fff;
   border: var(--border-width) solid color-mix(in srgb, var(--bui-color-text) 6%, transparent);
 }
 
 .receiveQrBox {
-  width: 220px;
-  height: 220px;
+  width: min(252px, 100%);
+  aspect-ratio: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
 }
 
@@ -979,22 +981,22 @@
 .receiveQrStatus {
   font-size: var(--font-size-small);
   font-weight: var(--bold);
-  color: var(--bui-color-text-secondary);
+  color: #394942;
   text-align: center;
 }
 
 .receiveActionRow {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
   gap: 10px;
 }
 
 .receiveActionButton {
-  flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 42px;
-  padding: 0 14px;
+  min-height: 44px;
+  padding: 0 8px;
   border-radius: 12px;
   border: var(--border-width) solid color-mix(in srgb, var(--bui-color-text) 14%, transparent);
   background: color-mix(in srgb, var(--bui-color-text) 5%, transparent);
@@ -1023,8 +1025,13 @@
 }
 
 .receiveAddressValue {
-  font-size: var(--font-size-small);
-  line-height: 1.6;
+  font-size: var(--font-size-label);
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+  max-width: 30ch;
+  justify-self: center;
+  user-select: all;
   color: var(--bui-color-text);
   word-break: break-all;
 }
@@ -1817,13 +1824,9 @@
     text-align: left;
   }
 
-  .receiveActionRow {
-    flex-direction: column;
-  }
-
-  .receiveQrBox {
-    width: min(220px, 100%);
-    height: min(220px, 100%);
+  .receiveQrCard {
+    padding: 12px;
+    gap: 10px;
   }
 }
 

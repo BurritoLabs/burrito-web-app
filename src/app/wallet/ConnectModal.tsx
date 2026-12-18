@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef } from "react"
 import styles from "./ConnectModal.module.css"
 import { useWallet } from "./WalletContext"
 import {
@@ -9,6 +9,7 @@ import {
 import { useAppChain } from "../appChainContext"
 import { getAddressExplorerUrl } from "../explorer"
 import { preloadWalletRuntime } from "./walletRuntimeLoader"
+import { CopyAddressButton } from "./ReceiveAddressControls"
 
 type ConnectModalProps = {
   open: boolean
@@ -23,7 +24,6 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
   const { connectors, connect, status, account, connectorId, error, disconnect } =
     useWallet()
   const isConnecting = status === "connecting"
-  const [copied, setCopied] = useState(false)
   const titleId = useId()
   const modalRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
@@ -97,6 +97,13 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
     return null
   }
 
+  // Use the wallet capability, not the viewport: a phone browser can
+  // legitimately expose an extension, and a tablet can run the native app.
+  const inApp = connectors.some(({ id, available }) => id === "burrito-native" && available)
+  const choices = inApp
+    ? connectors.filter(({ available, type }) => type !== "extension" || available)
+    : connectors
+
   return createPortal(
     <div
       className={styles.backdrop}
@@ -159,24 +166,19 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
               >
                 View account address
               </a>
-              <button
-                type="button"
+              <CopyAddressButton
+                address={account.address}
+                chainId={chain.chainId}
                 className={styles.actionButton}
-                onClick={async () => {
-                  if (!account) return
-                  await navigator.clipboard.writeText(account.address)
-                  setCopied(true)
-                  window.setTimeout(() => setCopied(false), 2000)
-                }}
-              >
-                {copied ? "Copied" : "Copy address"}
-              </button>
+                label="Copy address"
+                duration={2000}
+              />
             </div>
           </>
         ) : null}
 
         <div className={styles.list}>
-          {connectors.map((connector) => (
+          {choices.map((connector) => (
             <button
               key={connector.id}
               className={styles.walletRow}
@@ -193,7 +195,8 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
               <div>
                 <div className={styles.walletName}>{connector.label}</div>
                 <div className={styles.walletMeta}>
-                  {connector.type === "mobile" ? "Mobile" : "Extension"}
+                  {connector.id === "keplr-mobile" ? "External app" :
+                    connector.type === "mobile" ? "Mobile" : "Extension"}
                 </div>
               </div>
               {!connector.available ? (
@@ -212,9 +215,9 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
         {isConnecting && connectorId === "keplr-mobile" ? (
           <div className={styles.connectionHint} role="status">
             Waiting for Keplr. Open Keplr to approve or decline the connection,
-            then return to this browser tab. Closing this panel does not cancel the request.
+            then return to {inApp ? "Burrito Wallet" : "this browser tab"}. Closing this panel does not cancel the request.
             <button type="button" className={styles.actionButton} onClick={() => void disconnect()}>
-              Stop waiting in this browser
+              {inApp ? "Stop waiting in Burrito Wallet" : "Stop waiting in this browser"}
             </button>
           </div>
         ) : null}

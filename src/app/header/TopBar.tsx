@@ -311,10 +311,13 @@ const TopBar = ({ onMenuClick, menuOpen }: TopBarProps) => {
             type="button"
             title={account ? connectLabel : undefined}
             ref={walletButtonRef}
-            onClick={() => {
+            onClick={(event) => {
               if (account) {
                 setWalletMenuOpen((open) => !open)
               } else {
+                // WebKit doesn't always focus a tapped button. Give the
+                // dialog an actual return target before it takes focus.
+                event.currentTarget.focus({ preventScroll: true })
                 setConnectOpen(true)
               }
             }}

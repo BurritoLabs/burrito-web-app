@@ -57,7 +57,7 @@ async function fixtures(page: Page, baseURL: string, scenario: Scenario) {
       }
       return json({})
     }
-    if (url.hostname === "api.binance.com") return json(scenario.core === "all-down" ? [] : [0, 1].map(i => [Date.now() - (2 - i) * 3600000, "2", "2", "2", "2"]))
+    if (url.hostname === "api.binance.com") return json(scenario.core === "all-down" ? [] : [0, 1].map(i => [Date.now() - (2 - i) * 3600000, "2", "2", "2", String(i + 1)]))
     if (url.hostname === "api.coinpaprika.com") return json([0, 1].map(i => ({ timestamp: new Date(Date.now() - (2 - i) * 86400000).toISOString(), price: 2 })))
     if (url.origin === origin) return route.continue()
     // Ancillary registry/social/font endpoints must not escape to the internet.
@@ -94,6 +94,50 @@ test.afterEach(async ({ page }, testInfo) => {
   expect(unexpected, "Unexpected application console warnings/errors").toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "Viewport overflow").toBeLessThanOrEqual(1)
   await page.screenshot({ path: join(tmpdir(), `burrito-dashboard-${testInfo.project.name}-${testInfo.title.replace(/[^a-z0-9]+/gi, "-")}.png`), fullPage: true })
+})
+
+test("market trends stay between the price and market cap after tablet reflow", async ({ page, baseURL }, info) => {
+  await page.setViewportSize({ width: 744, height: 1081 })
+  await fixtures(page, baseURL!, { core: "healthy", history: "healthy" })
+  // The two series and the price cards arrive independently. Keep one
+  // placeholder visible through first paint, as on a slow tablet connection.
+  let releaseTrend!: () => void
+  const delayed = new Promise<void>(resolve => { releaseTrend = resolve })
+  await page.route(/\/api\/v3\/klines\?.*symbol=USTCUSDT/, async route => {
+    await delayed
+    await route.fallback()
+  })
+  await page.goto("/")
+  const footer = card(page, "USTC").first().getByText("Market cap")
+  let before: number
+  try {
+    await dashboardReady(page)
+    await expect(page.getByRole("img", { name: "LUNC price trend" })).toBeVisible()
+    await expect(page.getByRole("img", { name: "USTC price trend" })).toHaveCount(0)
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    before = await footer.evaluate(node => node.getBoundingClientRect().top)
+  } finally {
+    releaseTrend()
+  }
+  await expect(page.getByRole("img", { name: "USTC price trend" })).toBeVisible()
+  const after = await footer.evaluate(node => node.getBoundingClientRect().top)
+  expect(Math.abs(after - before), "market cap should not jump on history arrival").toBeLessThanOrEqual(1)
+  for (const width of [744, 390, 1024, 744]) {
+    await page.setViewportSize({ width, height: 1081 })
+    for (const symbol of ["LUNC", "USTC"]) {
+      const trend = page.getByRole("img", { name: symbol + " price trend" })
+      await expect(trend).toBeVisible()
+      const gaps = await trend.evaluate(svg => {
+        const parent = svg.closest("article")!
+        const price = parent.querySelector('[class*="marketPriceRow"]')!.getBoundingClientRect()
+        const footer = parent.querySelector('[class*="marketFooter"]')!.getBoundingClientRect()
+        const line = svg.querySelector("polyline")!.getBoundingClientRect()
+        return [line.top - price.bottom, footer.top - line.bottom, line.height]
+      })
+      expect(Math.min(...gaps), symbol + " " + width + "px: gaps and height " + gaps).toBeGreaterThan(3)
+    }
+  }
+  await page.screenshot({ path: info.outputPath("tablet-market.png") })
 })
 
 test("dashboard alias preserves query and hash, and explicit navigation opens root", async ({ page, baseURL }) => {

@@ -1,7 +1,10 @@
 import { CHAIN_RUNTIME_CONFIG, type SupportedChainKey } from "../config/chainConfig"
 
-// Same-tab recovery only. Never store signed bytes, messages, fees or wallet credentials.
+// Browsers keep same-tab recovery. A replacement native WebView has no old
+// sessionStorage, so also keep one short-lived public lookup key in localStorage.
 export const RECEIPT_STORAGE_KEY = "burrito:unresolved-tx:v1"
+export const NATIVE_RECEIPT_STORAGE_KEY = "burrito:native-unresolved-tx:v1"
+const NATIVE_RECEIPT_LIFETIME = 24 * 60 * 60 * 1000
 export type ReceiptPointer = {
   chainKey: SupportedChainKey
   startedAt: number
@@ -12,21 +15,92 @@ export type ReceiptPointer = {
 export const normalizeTxHash = (hash: unknown) =>
   typeof hash === "string" && /^[a-f0-9]{64}$/i.test(hash) ? hash.toUpperCase() : undefined
 
-export function readReceiptPointer(): ReceiptPointer | undefined {
+// Match the supported native protocol and the host transport. A mobile UA,
+// wallet selection or browser extension alone must not enable persistence.
+// Keep read-only routes independent of the signing SDK.
+function isNativeWebView() {
   try {
-    const item = JSON.parse(window.sessionStorage.getItem(RECEIPT_STORAGE_KEY) || "null")
+    const bridge = window.BurritoNative
+    const host = (window as Window & { ReactNativeWebView?: { postMessage?: unknown } }).ReactNativeWebView
+    return bridge?.version === 1 && typeof bridge.request === "function" && typeof host?.postMessage === "function"
+  } catch { return false }
+}
+
+type JournalKey = typeof RECEIPT_STORAGE_KEY | typeof NATIVE_RECEIPT_STORAGE_KEY
+
+function parsePointer(raw: string | null, key: JournalKey): ReceiptPointer | undefined {
+  if (!raw) return
+  try {
+    const item = JSON.parse(raw)
     if (!item || (item.chainKey !== "lunc" && item.chainKey !== "luna") ||
       !Number.isSafeInteger(item.startedAt) || item.startedAt <= 0) return
-    return { chainKey: item.chainKey, startedAt: item.startedAt, hash: normalizeTxHash(item.hash),
+    const hash = normalizeTxHash(item.hash)
+    if (key === NATIVE_RECEIPT_STORAGE_KEY) {
+      const age = Date.now() - item.startedAt
+      if (!hash || age < 0 || age >= NATIVE_RECEIPT_LIFETIME || Object.keys(item).length !== 3) return
+      return { chainKey: item.chainKey, startedAt: item.startedAt, hash }
+    }
+    return { chainKey: item.chainKey, startedAt: item.startedAt, hash,
       address: typeof item.address === "string" && /^terra1[a-z0-9]{38,60}$/.test(item.address) ? item.address : undefined }
   } catch { return undefined }
 }
 
-export function saveReceiptPointer(pointer?: ReceiptPointer) {
+export function readNativeReceiptPointer() {
+  if (!isNativeWebView()) return
+  try { return parsePointer(window.localStorage.getItem(NATIVE_RECEIPT_STORAGE_KEY), NATIVE_RECEIPT_STORAGE_KEY) }
+  catch { return undefined }
+}
+
+export function readReceiptPointer(): ReceiptPointer | undefined {
+  const native = readNativeReceiptPointer()
   try {
-    if (pointer) window.sessionStorage.setItem(RECEIPT_STORAGE_KEY, JSON.stringify(pointer))
-    else window.sessionStorage.removeItem(RECEIPT_STORAGE_KEY)
-  } catch { /* In-memory protection remains active when storage is unavailable. */ }
+    const session = parsePointer(window.sessionStorage.getItem(RECEIPT_STORAGE_KEY), RECEIPT_STORAGE_KEY)
+    return native && (!session || native.startedAt >= session.startedAt) ? native : session
+  } catch { return native }
+}
+
+// Prune on mount, not inside React's lazy state initializer.
+export function pruneNativeReceipt() {
+  if (!isNativeWebView()) return
+  try {
+    const storage = window.localStorage
+    const raw = storage.getItem(NATIVE_RECEIPT_STORAGE_KEY)
+    if (raw !== null && !parsePointer(raw, NATIVE_RECEIPT_STORAGE_KEY) && storage.getItem(NATIVE_RECEIPT_STORAGE_KEY) === raw) {
+      storage.removeItem(NATIVE_RECEIPT_STORAGE_KEY)
+    }
+  } catch { /* Storage can be disabled independently of sessionStorage. */ }
+}
+
+function updateStoredPointer(key: JournalKey, action: "save" | "clear", pointer: ReceiptPointer) {
+  try {
+    const storage = key === NATIVE_RECEIPT_STORAGE_KEY ? window.localStorage : window.sessionStorage
+    const existing = parsePointer(storage.getItem(key), key)
+    const hash = normalizeTxHash(pointer.hash)
+    if (action === "clear") {
+      if (existing && existing.chainKey === pointer.chainKey && existing.startedAt === pointer.startedAt &&
+        existing.hash === hash) storage.removeItem(key)
+      return
+    }
+    // A delayed callback may upgrade its own hashless session, but must not
+    // replace a different attempt or downgrade an already recorded hash.
+    if (existing && existing.startedAt > pointer.startedAt) return
+    if (existing?.startedAt === pointer.startedAt &&
+      (existing.chainKey !== pointer.chainKey || (existing.hash && existing.hash !== hash))) return
+    const raw = JSON.stringify({ chainKey: pointer.chainKey, startedAt: pointer.startedAt, hash,
+      address: key === RECEIPT_STORAGE_KEY ? pointer.address : undefined })
+    if (parsePointer(raw, key)) storage.setItem(key, raw)
+  } catch { /* Keep the in-memory guard and try the other store independently. */ }
+}
+
+export function saveReceiptPointer(pointer: ReceiptPointer) {
+  const native = isNativeWebView()
+  updateStoredPointer(RECEIPT_STORAGE_KEY, "save", native ? { ...pointer, address: undefined } : pointer)
+  if (native && pointer.hash) updateStoredPointer(NATIVE_RECEIPT_STORAGE_KEY, "save", pointer)
+}
+
+export function clearReceiptPointer(pointer: ReceiptPointer) {
+  updateStoredPointer(RECEIPT_STORAGE_KEY, "clear", pointer)
+  if (isNativeWebView() && pointer.hash) updateStoredPointer(NATIVE_RECEIPT_STORAGE_KEY, "clear", pointer)
 }
 
 const signedListeners = new Set<(hash: string, chainId: string) => void>()

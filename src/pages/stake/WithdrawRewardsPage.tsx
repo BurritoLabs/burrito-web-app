@@ -22,7 +22,10 @@ import {
   WITHDRAW_SIMULATION_FALLBACK_GAS_MULTIPLIER,
   WITHDRAW_SUBMIT_GAS_ADJUSTMENT,
   buildWithdrawTxFee,
-  getRewardsFallbackGas
+  getRewardsFallbackGas,
+  resolveRewardSelection,
+  rewardValidatorLimit,
+  toggleRewardValidator
 } from "../../app/stake/withdrawTx"
 
 const sumRewards = (rewards: RewardsByValidator[], selected: string[]) => {
@@ -208,10 +211,20 @@ const WithdrawRewards = () => {
     )
   }, [rewardData?.rewards])
 
-  const [selected, setSelected] = useState<string[]>([])
-  useEffect(() => {
-    setSelected(rewards.map((item) => item.validator_address))
-  }, [rewards])
+  const eligible = useMemo(() => rewards.map((item) => item.validator_address), [rewards])
+  const limit = rewardValidatorLimit(connectorId)
+  const requiresChoice = eligible.length > limit
+  // Preserve native choices across balance refreshes, scoped to this account
+  // and chain. Other connectors keep their existing select-all-on-refresh.
+  const scope = connectorId === "burrito-native"
+    ? JSON.stringify([chain.chainId, accountAddress])
+    : eligible
+  const [choice, setChoice] = useState<{ scope: typeof scope; addresses: string[] }>()
+  const selected = useMemo(
+    () => resolveRewardSelection(eligible, choice?.scope === scope ? choice.addresses : undefined, limit),
+    [choice, eligible, limit, scope]
+  )
+  const canSelectAll = !requiresChoice && selected.length !== eligible.length
 
   const selectedTotals = useMemo(
     () => sumRewards(rewards, selected),
@@ -288,16 +301,8 @@ const WithdrawRewards = () => {
     return undefined
   }, [accountAddress, gasPrice, selected])
 
-  const toggleAll = (value: boolean) => {
-    setSelected(value ? rewards.map((item) => item.validator_address) : [])
-  }
-
   const toggleValidator = (validator: string) => {
-    setSelected((prev) =>
-      prev.includes(validator)
-        ? prev.filter((item) => item !== validator)
-        : [...prev, validator]
-    )
+    setChoice({ scope, addresses: toggleRewardValidator(selected, validator, limit) })
   }
 
   const submit = async () => {
@@ -307,6 +312,10 @@ const WithdrawRewards = () => {
       return
     }
     if (!selected.length) return
+    if (selected.length > limit) {
+      setSubmitError(`Select up to ${limit} validators per transaction.`)
+      return
+    }
     if (!(await startTx("Withdraw rewards"))) return
     try {
       setSubmitting(true)
@@ -374,25 +383,32 @@ const WithdrawRewards = () => {
       <div className={styles.pageLayout}>
       <div className={`card ${styles.pageShellCard}`}>
         <div className={styles.pageCard}>
-        {rewards.length ? (
+        {requiresChoice ? (
+          <div className={styles.selectionLimit}>
+            <div>Choose up to {limit} of {eligible.length} validators per transaction in Burrito Wallet.</div>
+            <div className={styles.selectionCount}>
+              <span role="status">
+                {selected.length} of {limit} selected.
+                {selected.length >= limit ? " Deselect one to choose another." : null}
+              </span>
+              <button
+                type="button"
+                disabled={!selected.length}
+                onClick={() => setChoice({ scope, addresses: [] })}
+              >
+                Clear selection
+              </button>
+            </div>
+          </div>
+        ) : rewards.length ? (
           <div className={styles.actions}>
-            {selected.length !== rewards.length ? (
-              <button
-                type="button"
-                className={styles.actionButton}
-                onClick={() => toggleAll(true)}
-              >
-                Select All
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={styles.actionButton}
-                onClick={() => toggleAll(false)}
-              >
-                Deselect All
-              </button>
-            )}
+            <button
+              type="button"
+              className={styles.actionButton}
+              onClick={() => setChoice({ scope, addresses: canSelectAll ? eligible : [] })}
+            >
+              {canSelectAll ? "Select All" : "Deselect All"}
+            </button>
           </div>
         ) : null}
 
@@ -401,7 +417,7 @@ const WithdrawRewards = () => {
             <dt>Validators</dt>
             <dd>Rewards</dd>
           </dl>
-          <div className={styles.validatorList}>
+          <div className={`${styles.validatorList} ${requiresChoice ? styles.choiceList : ""}`}>
             {rewards.length ? (
               rewards.map((item) => {
                 const checked = selected.includes(item.validator_address)
@@ -413,6 +429,7 @@ const WithdrawRewards = () => {
                     <input
                       type="checkbox"
                       checked={checked}
+                      disabled={!checked && selected.length >= limit}
                       onChange={() => toggleValidator(item.validator_address)}
                     />
                     <dl className={styles.validatorItem}>

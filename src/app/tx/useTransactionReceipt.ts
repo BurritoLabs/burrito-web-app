@@ -4,7 +4,10 @@ import type { TxState, WalletConnectorId } from "../wallet/WalletContext"
 import { isTxConfirmationUnknown } from "./broadcastOutcome"
 import { tryAcquireBrowserSubmissionLock } from "./browserSubmissionLock"
 import { classifyTxError, recordTxDiagnostic } from "./txDiagnostics"
-import { lookupReceipt, normalizeTxHash, observeSignedTx, readReceiptPointer, saveReceiptPointer } from "./receiptJournal"
+import {
+  clearReceiptPointer, lookupReceipt, normalizeTxHash, observeSignedTx, pruneNativeReceipt,
+  readNativeReceiptPointer, readReceiptPointer, saveReceiptPointer
+} from "./receiptJournal"
 
 export function useTransactionReceipt(chainKey: SupportedChainKey, address?: string, connectorId?: WalletConnectorId) {
   const [txState, setState] = useState<TxState>(() => {
@@ -15,10 +18,12 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
   const lease = useRef<(() => void) | undefined>(undefined)
   const claiming = useRef(false)
   const mount = useRef(0)
+  const checking = useRef<{key: string; done: Promise<void>} | undefined>(undefined)
   // Reclaim protection after a refresh with an unresolved receipt. Never wait
   // for a busy lock, and never release solely because Keplr hid this tab.
   useEffect(() => {
     const generation = ++mount.current
+    pruneNativeReceipt()
     if (current.current.status === "unconfirmed" && !lease.current) {
       // StrictMode immediately retires its first mount; don't race that
       // speculative mount against the real owner's non-queued acquisition.
@@ -32,22 +37,27 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
     }
     return () => {
       mount.current = generation + 1
+      checking.current = undefined
       // A pending operation may still settle after unmount; its own callbacks
       // release the lease (or the browser releases it on document destruction).
       // An unresolved receipt is restored by the next provider instance.
       if (current.current.status !== "pending") { lease.current?.(); lease.current = undefined }
     }
   }, [])
-  const checking = useRef<{key: string; done: Promise<void>} | undefined>(undefined)
   const update = useCallback((next: TxState) => {
+    const prev = current.current
     current.current = next
     if (next.status !== "pending" && next.status !== "unconfirmed") {
+      if ((prev.status === "pending" || prev.status === "unconfirmed") && prev.chainKey && prev.startedAt) {
+        clearReceiptPointer({ chainKey: prev.chainKey, startedAt: prev.startedAt, hash: prev.hash })
+      }
       lease.current?.()
       lease.current = undefined
-    }
-    if ((next.status === "pending" || next.status === "unconfirmed") && next.chainKey && next.startedAt) {
+    } else if (next.chainKey && next.startedAt &&
+      (next.startedAt !== prev.startedAt || next.chainKey !== prev.chainKey || next.hash !== prev.hash)) {
+      // Hiding or reopening a reminder is not a fresh submission.
       saveReceiptPointer({ chainKey: next.chainKey, address: next.address, startedAt: next.startedAt, hash: next.hash })
-    } else { saveReceiptPointer() }
+    }
     setState(next)
   }, [])
   const showTxReceipt = useCallback(() => {
@@ -74,6 +84,13 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
       return false
     }
     lease.current = result.release
+    // A preceding WebView may have recorded a hash after this view mounted
+    // but before it released its submission lock. Never queue or replay a tap.
+    const unresolved = readNativeReceiptPointer()
+    if (unresolved) {
+      update({ status: "unconfirmed", ...unresolved })
+      return false
+    }
     update({ status: "pending", chainKey, address, label, startedAt: Date.now() })
     recordTxDiagnostic({ phase: "start", label, connectorId, accountAddress: address })
     return true
@@ -101,7 +118,8 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
     const prev = current.current
     if (prev.status !== "pending") return
     if (isTxConfirmationUnknown(error)) {
-      update({ ...prev, status: "unconfirmed", hash: prev.hash ?? normalizeTxHash(error.txHash) })
+      const sameChain = !error.chainId || (prev.chainKey && CHAIN_RUNTIME_CONFIG[prev.chainKey].chain.chainId === error.chainId)
+      update({ ...prev, status: "unconfirmed", hash: prev.hash ?? (sameChain ? normalizeTxHash(error.txHash) : undefined) })
       return
     }
     const info = classifyTxError(error, "Transaction failed")
@@ -126,11 +144,11 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
     if (checking.current?.key === key) return checking.current.done
     const done = lookupReceipt(pointer).then(receipt => {
       const now = current.current
-      if (!receipt || now.status !== "unconfirmed" || now.hash !== prev.hash ||
+      if (!receipt || checking.current?.done !== done || now.status !== "unconfirmed" || now.hash !== prev.hash ||
         now.chainKey !== prev.chainKey || now.startedAt !== prev.startedAt) return
       update({ ...now, hidden: false, status: receipt.code === 0 ? "success" : "error",
         error: receipt.code === 0 ? undefined : `The chain included this transaction, but execution failed (code ${receipt.code}).` })
-    }).finally(() => { if (checking.current?.key === key) checking.current = undefined })
+    }).finally(() => { if (checking.current?.done === done) checking.current = undefined })
     checking.current = { key, done }
     return done
   }, [update])

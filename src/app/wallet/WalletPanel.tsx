@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
 import styles from "./WalletPanel.module.css"
 import { useWallet } from "./WalletContext"
+import { CopyAddressButton, ReceiveAddressQr } from "./ReceiveAddressControls"
 import { useAppChain } from "../appChainContext"
 import { getAddressExplorerUrl } from "../explorer"
 import { CLASSIC_DENOMS } from "../chain"
@@ -111,9 +112,6 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
   const [sendError, setSendError] = useState<string>()
   const [sendSubmitting, setSendSubmitting] = useState(false)
   const [recentRecipients, setRecentRecipients] = useState<RecentRecipientEntry[]>([])
-  const [receiveCopied, setReceiveCopied] = useState(false)
-  const [receiveQrDataUrl, setReceiveQrDataUrl] = useState("")
-  const [receiveQrError, setReceiveQrError] = useState(false)
   const [buyModalOpen, setBuyModalOpen] = useState(false)
 
   const {
@@ -282,52 +280,6 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
     )
   }, [account?.address, chain.chainId, recentRecipients])
 
-  useEffect(() => {
-    let isMounted = true
-
-    const buildQr = async () => {
-      const address = account?.address ?? ""
-      if (view !== "receive" || !address) {
-        setReceiveQrDataUrl("")
-        setReceiveQrError(false)
-        return
-      }
-
-      try {
-        const { default: QRCode } = await import("qrcode")
-        const dataUrl = await QRCode.toDataURL(address, {
-          width: 220,
-          margin: 0,
-          color: {
-            dark: "#52C41A",
-            light: "#00000000"
-          }
-        })
-        if (isMounted) {
-          setReceiveQrDataUrl(dataUrl)
-          setReceiveQrError(false)
-        }
-      } catch {
-        if (isMounted) {
-          setReceiveQrDataUrl("")
-          setReceiveQrError(true)
-        }
-      }
-    }
-
-    buildQr()
-
-    return () => {
-      isMounted = false
-    }
-  }, [account?.address, view])
-
-  useEffect(() => {
-    if (view !== "receive" || !receiveCopied) return
-    const timeoutId = window.setTimeout(() => setReceiveCopied(false), 1800)
-    return () => window.clearTimeout(timeoutId)
-  }, [receiveCopied, view])
-
   const toggleHiddenToken = (key: string) => {
     if (
       key === CLASSIC_DENOMS.lunc.coinMinimalDenom ||
@@ -387,16 +339,10 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
     selectedDecimals,
     2
   )
-  const receiveAddress = account?.address ?? ""
+  const receiveAddress = isOpen && view === "receive" ? account?.address ?? "" : ""
   const receiveFinderUrl = receiveAddress
     ? getAddressExplorerUrl(chainKey, receiveAddress)
     : undefined
-  const receiveAddressPreview = receiveAddress
-    ? formatShortAddress(receiveAddress)
-    : "Connect wallet"
-  const receiveAddressStatus = receiveAddress
-    ? `${chain.name} wallet address`
-    : "Connect a wallet to generate your address"
   const sendAsset = useMemo<SendAsset>(() => {
     if (selectedAssetRow) {
       return {
@@ -799,16 +745,6 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
   ])
   const canSubmitSend =
     !sendSubmitting && !walletPreparingForTx && !sendSubmitDisabledReason
-
-  const handleReceiveCopy = useCallback(async () => {
-    if (!receiveAddress || !navigator?.clipboard?.writeText) return
-    try {
-      await navigator.clipboard.writeText(receiveAddress)
-      setReceiveCopied(true)
-    } catch {
-      setReceiveCopied(false)
-    }
-  }, [receiveAddress])
 
   const handlePasteRecipient = useCallback(async () => {
     if (!navigator?.clipboard?.readText) return
@@ -1245,80 +1181,43 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
 
     if (view === "receive") {
       return (
-        <div className={`${styles.formPanel} ${styles.receivePanel}`}>
+        <div
+          key={`receive:${chain.chainId}:${receiveAddress}`}
+          className={`${styles.formPanel} ${styles.receivePanel}`}
+        >
           <div className={styles.formHeaderWrapper}>
             <h1>Receive</h1>
           </div>
           <div className={styles.formContainer}>
-            <div className={`${styles.sendHeroCard} ${styles.receiveHeroCard}`}>
-              <div className={styles.sendHeroTop}>
-                <div className={styles.sendHeroIdentity}>
-                  <div className={styles.sendHeroBadge}>
-                    <WalletAssetIcon
-                      symbol={selectedSymbol}
-                      candidates={selectedIconCandidates}
-                    />
-                  </div>
-                  <div className={styles.sendHeroText}>
-                    <span className={styles.sendHeroKicker}>Receiving</span>
-                    <strong className={styles.sendHeroSymbol}>{selectedSymbol}</strong>
-                    <span className={styles.sendHeroName}>{selectedAsset.name}</span>
-                  </div>
-                </div>
-                <span className={styles.sendChainBadge}>{chain.shortName}</span>
-              </div>
-              <div className={styles.sendHeroMeta}>
-                <div className={styles.sendHeroMetric}>
-                  <span>Your balance</span>
-                  <strong>{account ? `${selectedAmountDisplay} ${selectedSymbol}` : "--"}</strong>
-                  <small>{account && selectedValue !== undefined ? formatUsd(selectedValue) : "--"}</small>
-                </div>
-                <div className={styles.sendHeroMetric}>
-                  <span>Network</span>
-                  <strong>{chain.name}</strong>
-                  <small>Same address format, different network</small>
-                </div>
-                <div className={styles.sendHeroMetric}>
-                  <span>Address</span>
-                  <strong>{receiveAddressPreview}</strong>
-                  <small>{receiveAddressStatus}</small>
-                </div>
-              </div>
-            </div>
-
             <div className={styles.receiveQrCard}>
               <div className={styles.receiveQrHeader}>
+                <img src={chain.logoSrc} alt="" width={32} height={32} />
                 <div>
-                  <div className={styles.receiveQrTitle}>Wallet address QR</div>
-                  <div className={styles.receiveQrSubtitle}>
-                    Scan from another device or copy the full address below.
-                  </div>
+                  <div className={styles.receiveQrTitle}>{chain.name} only</div>
+                  <div className={styles.receiveQrSubtitle}>{chain.chainId}</div>
                 </div>
+                <span className={styles.sendChainBadge}>{selectedSymbol}</span>
               </div>
               <div className={styles.receiveQrFrame}>
                 <div className={styles.receiveQrBox}>
-                  {receiveAddress ? (
-                    receiveQrDataUrl ? (
-                      <img src={receiveQrDataUrl} alt="Wallet address QR code" />
-                    ) : (
-                      <div className={styles.receiveQrStatus}>
-                        {receiveQrError ? "QR code unavailable" : "Loading QR code..."}
-                      </div>
-                    )
-                  ) : (
-                    <div className={styles.receiveQrStatus}>Connect wallet to show QR</div>
-                  )}
+                  <ReceiveAddressQr
+                    address={receiveAddress}
+                    chainId={chain.chainId}
+                    statusClassName={styles.receiveQrStatus}
+                  />
                 </div>
               </div>
+              <div className={styles.receiveAddressValue}>
+                {receiveAddress || `Connect wallet to reveal your ${chain.name} address.`}
+              </div>
               <div className={styles.receiveActionRow}>
-                <button
+                <CopyAddressButton
                   className={`${styles.receiveActionButton} ${styles.receiveActionPrimary}`}
-                  type="button"
-                  onClick={handleReceiveCopy}
-                  disabled={!receiveAddress}
-                >
-                  {receiveCopied ? "Copied" : "Copy address"}
-                </button>
+                  address={receiveAddress}
+                  chainId={chain.chainId}
+                  label="Copy address"
+                  duration={1800}
+                />
                 <a
                   className={styles.receiveActionButton}
                   href={receiveFinderUrl}
@@ -1334,24 +1233,14 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
               </div>
             </div>
 
-            <div className={styles.receiveAddressCard}>
-              <span className={styles.receiveSectionLabel}>Address</span>
-              <div className={styles.receiveAddressValue}>
-                {receiveAddress || `Connect wallet to reveal your ${chain.name} address.`}
-              </div>
-            </div>
-
             <div className={`${styles.formNotice} ${styles.formNoticeNeutral}`}>
               <span className={styles.warningIcon} aria-hidden="true" />
               <div className={styles.formNoticeContent}>
-                <div className={styles.formNoticeHeader}>
-                  <strong>Receive on {chain.name} only</strong>
-                  <span>Memo-sensitive routes</span>
-                </div>
+                <strong>Check the network and memo</strong>
                 <span className={styles.formNoticeText}>
-                  Only send {chain.name} assets supported by the sending wallet or exchange.
-                  Some services require a memo to credit deposits. When in doubt, confirm the
-                  destination instructions before transferring funds.
+                  Terra and Terra Classic use the same address format. Confirm that the sending
+                  wallet or exchange supports {selectedSymbol} on {chain.name}.
+                  Some services require a memo to credit deposits. Check the instructions before sending.
                 </span>
               </div>
             </div>
@@ -1359,12 +1248,19 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
             <div className={styles.receiveFacts}>
               <span className={styles.receiveSectionLabel}>Quick checks</span>
               <div className={styles.detailRow}>
+                <span>Your balance</span>
+                <strong>
+                  {account && hasBalanceSnapshot ? `${selectedAmountDisplay} ${selectedSymbol}` : "--"}
+                  {account && hasBalanceSnapshot && selectedValue !== undefined ? ` · ${formatUsd(selectedValue)}` : ""}
+                </strong>
+              </div>
+              <div className={styles.detailRow}>
                 <span>Address format</span>
                 <strong>terra1...</strong>
               </div>
               <div className={styles.detailRow}>
                 <span>Selected asset</span>
-                <strong>{selectedSymbol}</strong>
+                <strong>{selectedSymbol} · {selectedAsset.name}</strong>
               </div>
               <div className={styles.detailRow}>
                 <span>Contract tokens</span>

@@ -8,7 +8,7 @@ const Privacy = () => (
     <article className={styles.policy}>
       <header className={styles.intro}>
         <p className={styles.updated}>
-          Last updated: <time dateTime="2026-10-01">October 1, 2026</time>
+          Last updated: <time dateTime="2026-12-18">December 18, 2026</time>
         </p>
         <p>
           Burrito is a non-custodial wallet and blockchain interface provided by
@@ -221,6 +221,16 @@ const Privacy = () => (
 
       <section>
         <h2>Retention and your choices</h2>
+        <p>
+          To check a pending transaction after an interruption, the mobile app
+          can save one extra record on this device: the network, start time and
+          public transaction hash. It contains no signature or wallet address.
+          The app can use this record for up to 24 hours to check the original
+          network. It does not sign or send the transaction again. The app
+          clears the record when the result is known or you confirm you have
+          checked it yourself. Expired records are removed the next time the
+          wallet loads. This record is separate from local diagnostics.
+        </p>
         <p>
           The web app keeps up to 50 recent transaction diagnostic records in
           local browser storage, even when optional sharing is off. These

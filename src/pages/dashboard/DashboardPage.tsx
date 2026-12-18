@@ -134,7 +134,9 @@ const MarketCard = ({
         </span>
       ) : null}
     </div>
-    <MiniTrend points={points} color={color} label={`${symbol} price trend`} />
+    <div className={styles.trendSlot}>
+      <MiniTrend points={points} color={color} label={`${symbol} price trend`} />
+    </div>
     <div className={styles.marketFooter}>
       <span>Market cap</span>
       <strong>{formatUsdCompact(marketCap)}</strong>
