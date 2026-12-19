@@ -58,6 +58,12 @@ import {
   TIMEFRAME_BUCKET_MS,
   TIMEFRAME_LOOKBACK_BUCKETS,
   chartPriceMinMove,
+  chartTimeSlots,
+  formatCandleVolume,
+  formatVolumeWithUnit,
+  observedVolume,
+  poolVolumeUsd,
+  readCandleVolume,
   formatAxisPrice,
   formatChartAxisPrice,
   formatChartTickTime,
@@ -67,6 +73,7 @@ import {
   resolveChartEventTime,
   type Timeframe
 } from "../../app/market/pairChart"
+import { selectObservedCandles } from "../../app/market/observedCandles"
 import { calculatePoolLiquidityUsd } from "../../app/market/liquidity"
 import { deriveUsdPriceGraphFromPools } from "../../app/market/priceGraph"
 import { guardChainRelativeValuation } from "../../app/market/valuationGuard"
@@ -142,31 +149,35 @@ type ChartRuntime = {
 const updateChartCandles = (
   runtime: ChartRuntime,
   candles: PairCandle[],
-  formatter: (value: number) => string
+  timeframe: Timeframe
 ) => {
   const candleByTimestamp = new Map<number, PairCandle>()
   runtime.priceSeries.applyOptions({
     priceFormat: {
       type: "custom",
       minMove: chartPriceMinMove(candles.flatMap((candle) => [candle.open, candle.high, candle.low, candle.close])),
-      formatter
+      formatter: formatChartAxisPrice
     }
   })
-  runtime.priceSeries.setData(candles.map((candle) => {
-    const time = Math.floor(candle.bucketStart / 1000) as UTCTimestamp
+  const light = document.documentElement.dataset.theme === "light"
+  const volume = observedVolume(candles)
+  const histogram: { time: UTCTimestamp; value: number; color: string }[] = []
+  runtime.priceSeries.setData(chartTimeSlots(candles, timeframe).map(({ bucketStart, candle }) => {
+    const time = Math.floor(bucketStart / 1000) as UTCTimestamp
+    if (!candle) return { time }
     candleByTimestamp.set(Number(time), candle)
+    const value = volume?.bars.get(bucketStart)
+    if (value !== undefined) {
+      const up = candle.close >= candle.open
+      histogram.push({ time, value, color: light
+        ? up ? "rgba(22, 132, 64, 0.48)" : "rgba(196, 52, 67, 0.48)"
+        : up ? "rgba(101, 228, 48, 0.42)" : "rgba(255, 106, 106, 0.42)" })
+    }
     return { time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }
   }))
-  runtime.volumeSeries.setData(candles.filter((candle) => candle.volumeKnown !== false).map((candle) => ({
-    time: Math.floor(candle.bucketStart / 1000) as UTCTimestamp,
-    value: candle.volumeQuote,
-    color: document.documentElement.dataset.theme === "light"
-      ? candle.close >= candle.open ? "rgba(22, 132, 64, 0.3)" : "rgba(196, 52, 67, 0.3)"
-      : candle.close >= candle.open ? "rgba(101, 228, 48, 0.28)" : "rgba(255, 106, 106, 0.28)"
-  })))
+  runtime.volumeSeries.setData(histogram)
   runtime.candleByTimestamp = candleByTimestamp
   const last = candles[candles.length - 1]
-  const light = document.documentElement.dataset.theme === "light"
   const priceColor = last.close >= last.open
     ? light ? "#168440" : "#6cec3d"
     : light ? "#c43443" : "#ff6a6a"
@@ -728,13 +739,9 @@ const MarketPairDetails = () => {
       return calculatePairPriceChange(baseChange, quoteChange)
     }
 
-    const getVolumeUsd = (tf: Timeframe) => {
-      const volumeMap = displayPool.volumes?.[tf]
-      if (!volumeMap) return undefined
-      const volumeQuote = volumeMap[`${priceBase.key}|${priceQuote.key}`]
-      if (volumeQuote === undefined) return undefined
-      return priceQuoteUsd !== undefined ? volumeQuote * priceQuoteUsd : undefined
-    }
+    const getVolumeUsd = (tf: Timeframe) => poolVolumeUsd(
+      displayPool.volumes?.[tf], priceBase.key, priceQuote.key, leftUsd, rightUsd
+    )
 
     return {
       pool: displayPool,
@@ -940,43 +947,13 @@ const MarketPairDetails = () => {
     )
   }, [hasPairPrecision, traderStatsData?.trades, trades])
 
-  const candles = useMemo(
-    () => {
-      if (!hasPairPrecision) return []
-      const merged = new Map<number, PairCandle>()
-
-      ;[...candlesData]
-        .filter(
-          (candle) =>
-            Number.isFinite(candle.bucketStart) &&
-            Number.isFinite(candle.open) &&
-            Number.isFinite(candle.high) &&
-            Number.isFinite(candle.low) &&
-            Number.isFinite(candle.close)
-        )
-        .sort((a, b) => a.bucketStart - b.bucketStart)
-        .forEach((candle) => {
-          const existing = merged.get(candle.bucketStart)
-          if (!existing) {
-            merged.set(candle.bucketStart, candle)
-            return
-          }
-
-          merged.set(candle.bucketStart, {
-            bucketStart: candle.bucketStart,
-            open: existing.open,
-            high: Math.max(existing.high, candle.high),
-            low: Math.min(existing.low, candle.low),
-            close: candle.close,
-            volumeQuote: existing.volumeQuote + candle.volumeQuote,
-            volumeKnown: existing.volumeKnown !== false && candle.volumeKnown !== false
-          })
-        })
-
-      return [...merged.values()].sort((a, b) => a.bucketStart - b.bucketStart)
-    },
-    [hasPairPrecision, candlesData]
-  )
+  const candles = useMemo(() => hasPairPrecision ? selectObservedCandles({
+    candles: candlesData,
+    bucketMs: TIMEFRAME_BUCKET_MS[timeframe],
+    lookbackBuckets: TIMEFRAME_LOOKBACK_BUCKETS[timeframe],
+    maxCandles: TIMEFRAME_LOOKBACK_BUCKETS[timeframe]
+  }) : [], [hasPairPrecision, candlesData, timeframe])
+  const observed = useMemo(() => observedVolume(candles), [candles])
 
   const activeCandle = useMemo(() => {
     if (!candles.length) return undefined
@@ -993,12 +970,8 @@ const MarketPairDetails = () => {
   useEffect(() => {
     const runtime = chartRuntimeRef.current
     if (!runtime || !candles.length) return
-    updateChartCandles(
-      runtime,
-      candles,
-      formatChartAxisPrice
-    )
-  }, [candles])
+    updateChartCandles(runtime, candles, timeframe)
+  }, [candles, timeframe])
 
   const chartStats = useMemo(() => {
     if (!candles.length) return undefined
@@ -1060,7 +1033,7 @@ const MarketPairDetails = () => {
       },
       timeScale: {
         borderVisible: false,
-        rightOffset: 6,
+        rightOffset: 1,
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: (time: Time, tickMarkType: number) => {
@@ -1116,7 +1089,7 @@ const MarketPairDetails = () => {
           axisLabelColor: up,
           axisLabelTextColor: light ? "#ffffff" : "#08110d"
         })
-        updateChartCandles(runtime, candlesRef.current, formatChartAxisPrice)
+        updateChartCandles(runtime, candlesRef.current, timeframe)
       }
     }
     applyTheme()
@@ -1183,7 +1156,7 @@ const MarketPairDetails = () => {
       candleByTimestamp: new Map()
     }
     chartRuntimeRef.current = runtime
-    updateChartCandles(runtime, candlesRef.current, formatChartAxisPrice)
+    updateChartCandles(runtime, candlesRef.current, timeframe)
     applyTheme()
 
     const hideTooltip = () => {
@@ -1245,33 +1218,34 @@ const MarketPairDetails = () => {
             ? styles.chartTooltipChangeUp
             : styles.chartTooltipChangeDown
 
-      tooltipEl.innerHTML = `
-        <div class="${styles.chartTooltipTime}">${formatChartTime(candle.bucketStart, timeframe)}</div>
-        <div class="${styles.chartTooltipPrice}">${currentPairPrice}</div>
-        <div class="${styles.chartTooltipSubprice}">${currentUsd}</div>
-        <div class="${styles.chartTooltipMeta}">
-          <span class="${styles.chartTooltipChange} ${changeClass}">${
-            intrabarChange === undefined ? "--" : formatPercent(intrabarChange)
-          }</span>
-          <span class="${styles.chartTooltipMetaLabel}">vs open</span>
-        </div>
-        <div class="${styles.chartTooltipDivider}"></div>
-        <div class="${styles.chartTooltipRow}">
-          <span>Open</span><strong>${openPair}</strong>
-        </div>
-        <div class="${styles.chartTooltipRow}">
-          <span>High</span><strong>${highPair}</strong>
-        </div>
-        <div class="${styles.chartTooltipRow}">
-          <span>Low</span><strong>${lowPair}</strong>
-        </div>
-        <div class="${styles.chartTooltipRow}">
-          <span>Close</span><strong>${closePair}</strong>
-        </div>
-        <div class="${styles.chartTooltipRow}">
-          <span>Vol</span><strong>${candle.volumeKnown === false ? "--" : formatNumber(candle.volumeQuote, 2)} ${currentQuoteSymbol}</strong>
-        </div>
-      `
+      const volume = readCandleVolume(candle)
+      const symbol = volume?.unit === "base" ? currentBaseSymbol : currentQuoteSymbol
+      const element = (tag: "div" | "span" | "strong", className: string, value = "") => {
+        const node = document.createElement(tag)
+        node.className = className
+        node.textContent = value
+        return node
+      }
+      const meta = element("div", styles.chartTooltipMeta)
+      meta.append(
+        element("span", `${styles.chartTooltipChange} ${changeClass}`,
+          intrabarChange === undefined ? "--" : formatPercent(intrabarChange)),
+        element("span", styles.chartTooltipMetaLabel, "vs open")
+      )
+      const row = (label: string, value: string) => {
+        const node = element("div", styles.chartTooltipRow)
+        node.append(element("span", "", label), element("strong", "", value))
+        return node
+      }
+      tooltipEl.replaceChildren(
+        element("div", styles.chartTooltipTime, formatChartTime(candle.bucketStart, timeframe)),
+        element("div", styles.chartTooltipPrice, currentPairPrice),
+        element("div", styles.chartTooltipSubprice, currentUsd),
+        meta,
+        element("div", styles.chartTooltipDivider),
+        row("Open", openPair), row("High", highPair), row("Low", lowPair), row("Close", closePair),
+        row("Vol", volume ? `${formatCandleVolume(candle)} ${symbol}` : "--")
+      )
 
       const tooltipWidth = tooltipEl.offsetWidth || 216
       const tooltipHeight = tooltipEl.offsetHeight || 204
@@ -1346,6 +1320,9 @@ const MarketPairDetails = () => {
   const { dexName, dexVersion } = splitDexLabel(detail.pool.dexLabel)
   const timeframeValue = chartStats?.change ?? detail.changes[timeframe]
   const timeframeVolumeUsd = detail.volumesUsd[timeframe]
+  const observedLabel = observed?.total !== undefined && timeframeVolumeUsd === undefined
+    ? formatVolumeWithUnit(observed.total, observed.unit === "base" ? baseSymbol : quoteSymbol)
+    : undefined
   const timeframeTradersCount = tradersByTimeframe[timeframe]
   const chartPairLabel = `${detail.left.symbol}/${detail.right.symbol}`
   const candleTimeLabel = activeCandle ? formatChartTime(activeCandle.bucketStart, timeframe) : chartPairLabel
@@ -1463,7 +1440,8 @@ const MarketPairDetails = () => {
         <dl className={styles.heroMeta} aria-label="Market statistics" tabIndex={0}>
           {[
             ["Liquidity", detail.liquidityUsd !== undefined ? formatUsdCompact(detail.liquidityUsd) : "--"],
-            [`${timeframe} Volume`, timeframeVolumeUsd !== undefined ? formatUsdCompact(timeframeVolumeUsd) : "--"],
+            [observedLabel ? `${timeframe} Observed vol` : `${timeframe} Volume`,
+              observedLabel ?? formatUsdCompact(timeframeVolumeUsd)],
             [`${timeframe} Traders`, timeframeTradersCount ?? "--"],
             ["Market cap", formatUsdCompact(detailMarketCapUsd)],
             ["FDV", formatUsdCompact(detailFdvUsd)]
@@ -1495,6 +1473,7 @@ const MarketPairDetails = () => {
             chartRuntimeRef.current?.chart.timeScale().fitContent()
             chartRuntimeRef.current?.priceSeries.priceScale().applyOptions({ autoScale: true })
           }}
+          baseSymbol={baseSymbol}
           quoteSymbol={detail.right.symbol}
           timeframe={timeframe}
         />

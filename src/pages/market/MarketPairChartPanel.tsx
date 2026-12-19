@@ -1,6 +1,6 @@
 import type { RefObject } from "react"
 import type { PairCandle } from "../../app/data/market"
-import { formatChartAxisPrice, formatCandleVolume, type Timeframe } from "../../app/market/pairChart"
+import { formatChartAxisPrice, formatCandleVolume, readCandleVolume, type Timeframe } from "../../app/market/pairChart"
 import detailStyles from "../MarketPairDetails.module.css"
 import styles from "./MarketPairChartPanel.module.css"
 
@@ -20,6 +20,7 @@ type MarketPairChartPanelProps = {
   onRetryCandles: () => void
   onTimeframeChange: (timeframe: Timeframe) => void
   quoteSymbol: string
+  baseSymbol: string
   timeframe: Timeframe
 }
 
@@ -56,9 +57,11 @@ const MarketPairChartPanel = ({
   onRetryCandles,
   onTimeframeChange,
   quoteSymbol,
+  baseSymbol,
   timeframe
 }: MarketPairChartPanelProps) => {
   const latestSwap = observedSwapTime(latestObservedSwapAt)
+  const volume = readCandleVolume(activeCandle)
   return (
   <section className={styles.chartSection} aria-label="Price chart">
     <header className={styles.chartHeader}>
@@ -153,8 +156,8 @@ const MarketPairChartPanel = ({
 
     <footer className={styles.chartFooter}>
       <span className={styles.bucketLabel}>{bucketLabels[timeframe]}</span>
-      <span className={styles.candleVolume} title={activeCandle?.volumeKnown === false ? "Volume is unavailable in this quote asset." : undefined}>
-        Volume <strong>{formatCandleVolume(activeCandle)}</strong> {quoteSymbol}
+      <span className={styles.candleVolume} title={!volume ? "No volume reported for this candle." : undefined}>
+        Volume <strong>{formatCandleVolume(activeCandle)}</strong> {volume && (volume.unit === "base" ? baseSymbol : quoteSymbol)}
       </span>
       <span className={styles.candleTime}>{candleTimeLabel}</span>
     </footer>

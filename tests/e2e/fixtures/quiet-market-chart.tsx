@@ -33,6 +33,7 @@ export function Fixture() {
         onResetView={() => undefined}
         onRetryCandles={() => undefined}
         onTimeframeChange={setTimeframe}
+        baseSymbol="LUNC"
         quoteSymbol="USTC"
         timeframe={timeframe}
       />

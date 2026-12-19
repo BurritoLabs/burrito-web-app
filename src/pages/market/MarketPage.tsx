@@ -40,6 +40,7 @@ import {
   trimFractionByNonZeroDigits
 } from "../../app/utils/numberDisplay"
 import { calculatePoolLiquidityUsd } from "../../app/market/liquidity"
+import { formatVolumeWithUnit, indexedPoolVolume, poolVolumeUsd } from "../../app/market/pairChart"
 import { deriveUsdPriceGraphFromPools } from "../../app/market/priceGraph"
 import { guardChainRelativeValuation } from "../../app/market/valuationGuard"
 import { calculatePairPriceChange } from "../../app/market/priceChange"
@@ -97,6 +98,7 @@ type MarketCard = {
   liquidityUsd?: number
   priceConfidenceUsd?: number
   volumes?: Partial<Record<Timeframe, Record<string, number>>>
+  observedVolume?: MarketPoolSnapshot["observedVolume"]
 }
 
 const PAGE_SIZE = 16
@@ -228,7 +230,7 @@ const Market = () => {
     : "all"
 
   const { catalog, snapshot: packagedSnapshot, pairs } = useMarketDirectory()
-  const { data: classicPools, isLoading: isPoolsLoading, isPlaceholderData } = useQuery({
+  const { data: classicPools, dataUpdatedAt: poolsUpdatedAt, isLoading: isPoolsLoading, isPlaceholderData } = useQuery({
     queryKey: ["market", chain.chainId, "pools", pairs.map(pair => pair.pair).join(",")],
     queryFn: () => fetchMarketPools(pairs),
     placeholderData: packagedSnapshot?.pools,
@@ -523,6 +525,7 @@ const Market = () => {
         dexId: pool.dexId,
         dexLabel: pool.dexLabel,
         volumes: pool.volumes,
+        observedVolume: pool.observedVolume,
         left,
         right,
         leftAmount,
@@ -581,21 +584,35 @@ const Market = () => {
     [getAssetChange]
   )
 
-  const getCardVolumeUsd = useCallback(
-    (card: MarketCard, tf: Timeframe) => {
-      const volumeMap = card.volumes?.[tf]
-      if (!volumeMap) return undefined
-
-      const orientationKey = `${card.priceBase.key}|${card.priceQuote.key}`
-      const volumeQuote = volumeMap[orientationKey]
-      if (volumeQuote === undefined) return undefined
-
-      const quoteUsd = getAssetUsdPrice(card.priceQuote)
-      if (quoteUsd === undefined) return undefined
-      return volumeQuote * quoteUsd
-    },
-    [getAssetUsdPrice]
-  )
+  // Price each indexed amount once, not for every comparison in both lists.
+  // Missing USD rates never put unrelated token quantities on the same scale.
+  const [volumeTick, setVolumeTick] = useState(0)
+  useEffect(() => {
+    if (sortMetric !== "volume") return
+    const timer = window.setInterval(() => setVolumeTick(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [sortMetric])
+  const volumeMetrics = useMemo(() => {
+    const results = new Map<string, { usd?: number; indexedLabel?: string }>()
+    if (sortMetric !== "volume") return results
+    const now = Math.max(volumeTick, poolsUpdatedAt)
+    for (const card of cards) {
+      const { priceBase: base, priceQuote: quote } = card
+      const indexed = indexedPoolVolume(card.observedVolume, timeframe, base.key, quote.key, now)
+      if (indexed) {
+        const asset = indexed.unit === "base" ? base : quote
+        const usd = getAssetUsdPrice(asset)
+        const value = usd !== undefined && usd > 0 && Number.isFinite(indexed.value * usd)
+          ? indexed.value * usd : undefined
+        results.set(card.id, { usd: value, indexedLabel: value === undefined
+          ? formatVolumeWithUnit(indexed.value, asset.symbol) : formatUsdCompact(value) })
+      } else if (card.volumes?.[timeframe]) {
+        results.set(card.id, { usd: poolVolumeUsd(card.volumes[timeframe], base.key, quote.key,
+          getAssetUsdPrice(base), getAssetUsdPrice(quote)) })
+      }
+    }
+    return results
+  }, [cards, getAssetUsdPrice, sortMetric, timeframe, volumeTick, poolsUpdatedAt])
 
   const filteredCards = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -631,7 +648,7 @@ const Market = () => {
     sorted.sort((a, b) => {
       const resolveMetricValue = (card: MarketCard) => {
         if (sortMetric === "change") return getPairChange(card, timeframe)
-        if (sortMetric === "volume") return getCardVolumeUsd(card, timeframe)
+        if (sortMetric === "volume") return volumeMetrics.get(card.id)?.usd
         return card.liquidityUsd
       }
 
@@ -646,7 +663,7 @@ const Market = () => {
     return sorted.slice(0, visibleCount)
   }, [
     filteredCards,
-    getCardVolumeUsd,
+    volumeMetrics,
     getPairChange,
     sortDirection,
     sortMetric,
@@ -746,7 +763,7 @@ const Market = () => {
     (a: MarketCard, b: MarketCard) => {
       const resolveMetricValue = (card: MarketCard) => {
         if (sortMetric === "change") return getPairChange(card, timeframe)
-        if (sortMetric === "volume") return getCardVolumeUsd(card, timeframe)
+        if (sortMetric === "volume") return volumeMetrics.get(card.id)?.usd
         if (sortMetric === "marketCap") return getCardMarketCapUsd(card)
         return card.liquidityUsd
       }
@@ -762,7 +779,7 @@ const Market = () => {
     },
     [
       getCardMarketCapUsd,
-      getCardVolumeUsd,
+      volumeMetrics,
       getPairChange,
       sortDirection,
       sortMetric,
@@ -865,7 +882,8 @@ const Market = () => {
       const baseCard = baseCardById.get(card.id)
       map.set(
         card.id,
-        baseCard && !card.volumes ? { ...card, volumes: baseCard.volumes } : card
+        baseCard ? { ...card, volumes: card.volumes ?? baseCard.volumes,
+          observedVolume: card.observedVolume ?? baseCard.observedVolume } : card
       )
     })
     return map
@@ -1052,6 +1070,7 @@ const Market = () => {
                           aria-selected={active}
                           className={`${styles.sortOption} ${active ? styles.sortOptionActive : ""}`}
                           onClick={() => {
+                            if (option.value === "volume") setVolumeTick(Date.now())
                             setSortMetric(option.value)
                             setVisibleCount(PAGE_SIZE)
                             setSortMenuOpen(false)
@@ -1191,11 +1210,12 @@ const Market = () => {
                 const pairChange = getPairChange(card, timeframe)
                 const marketCapUsd = getCardMarketCapUsd(card)
                 const displayPriceUsd = getCardDisplayPriceUsd(card)
+                const volume = volumeMetrics.get(card.id)
                 const secondaryMetric =
                   sortMetric === "volume"
                     ? {
-                        label: `${timeframe} Vol`,
-                        value: getCardVolumeUsd(card, timeframe)
+                        label: volume?.indexedLabel ? `${timeframe} Observed vol` : `${timeframe} Vol`,
+                        value: volume?.usd
                       }
                     : {
                         label: "Liquidity",
@@ -1274,7 +1294,8 @@ const Market = () => {
                           </div>
                           <div className={styles.metricLine}>
                             <span>{secondaryMetric.label}</span>
-                            <strong>{secondaryMetric.value !== undefined ? formatUsd(secondaryMetric.value) : "--"}</strong>
+                            <strong>{volume?.indexedLabel ??
+                              (secondaryMetric.value !== undefined ? formatUsd(secondaryMetric.value) : "--")}</strong>
                           </div>
                         </div>
 

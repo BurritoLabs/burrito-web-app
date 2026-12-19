@@ -143,7 +143,7 @@ describe("bounded market history", () => {
     ))))
     const candles = await fetchPairCandles({ ...options, includeLocalFallback: true })
     expect(candles).toEqual([{ bucketStart, open: 2, high: 2, low: 2, close: 2,
-      volumeQuote: 0, volumeKnown: false }])
+      volumeQuote: 0, volumeKnown: false, volumeBase: 77 }])
   })
 
   it("rejects legacy generated fill but preserves actual zero-volume packaged observations", async () => {

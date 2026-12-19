@@ -135,7 +135,7 @@ describe("price provider fallbacks", () => {
     vi.stubGlobal("fetch", fetchMock)
     expect(await fetchPrices()).toEqual(validPrices)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0][0]).toBe("https://prices.test/v1/finder/prices")
+    expect(fetchMock.mock.calls[0][0]).toBe("https://prices.test/v1/finder/prices?display=1")
     expect(getCachedPrices()?.data).toEqual(validPrices)
   })
 
@@ -144,7 +144,7 @@ describe("price provider fallbacks", () => {
     const fetchMock = vi.fn(async () => json(validPrices))
     vi.stubGlobal("fetch", fetchMock)
     expect(await fetchPrices()).toEqual(validPrices)
-    expect(fetchMock.mock.calls[0][0]).toBe("/burrito-api/v1/finder/prices")
+    expect(fetchMock.mock.calls[0][0]).toBe("/burrito-api/v1/finder/prices?display=1")
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
@@ -247,6 +247,13 @@ describe("price provider fallbacks", () => {
     expect(storage.get(cacheKey)).toBe(before)
   })
 
+  it("never adds fresh assets to a partial delayed snapshot", async () => {
+    const partial = { lunc: { usd: 0.1 }, _meta: { asOf: Date.now() - 120000, stale: true } }
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("/v1/finder/prices")
+      ? json(partial) : url.includes("/simple/price") ? json({ "terra-luna-2": { usd: 0.2 } })
+        : new Response("unavailable", { status: 503 })))
+    expect(await fetchPrices()).toEqual({ luna: { usd: 0.2 } })
+  })
   it("does not mix an expired asset into a partial fresh result", async () => {
     cache({ ts: Date.now() - 600_000, data: validPrices })
     vi.stubGlobal("fetch", vi.fn(async (input: string) => input.includes("/v1/finder/prices")

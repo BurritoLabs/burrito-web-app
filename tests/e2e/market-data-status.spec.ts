@@ -109,6 +109,21 @@ test("market price notice clears after retry returns a fresh response without re
   await expect(page.getByText("1 Astroport pool", { exact: true })).toBeVisible()
 })
 
+test("a delayed display snapshot keeps its time and retry replaces it with a fresh quote", async ({ page }) => {
+  const asOf = Date.now() - 120_000
+  let response = { status: 200, body: { ...completePrices(asOf), _meta: { asOf, stale: true } } }
+  await installMarketNetworkMocks(page, () => response)
+  await page.goto("/market")
+  const delayed = page.getByRole("status").filter({ hasText: "Price estimates are delayed." })
+  await expect(delayed).toBeVisible()
+  expect((await readCachedPrices(page))?.ts).toBe(asOf)
+  const fresh = Date.now()
+  response = { status: 200, body: completePrices(fresh) }
+  await delayed.getByRole("button", { name: "Retry", exact: true }).click()
+  await expect(delayed).toHaveCount(0)
+  await expect.poll(async () => (await readCachedPrices(page))?.ts).toBe(fresh)
+})
+
 test("market price notice appears when mounted fresh metadata ages past five minutes", async ({
   page
 }) => {

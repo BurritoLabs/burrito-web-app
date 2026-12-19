@@ -1,4 +1,5 @@
 import type { Time } from "lightweight-charts"
+import type { PairCandle, MarketPoolSnapshot } from "../data/market"
 import {
   formatNumber,
   formatNumberNoRoundByNonZeroFractionDigits
@@ -6,9 +7,73 @@ import {
 
 export type Timeframe = "1h" | "24h" | "7d"
 
-export const formatCandleVolume = (candle?: { volumeQuote: number; volumeKnown?: boolean }) =>
-  candle && candle.volumeKnown !== false && Number.isFinite(candle.volumeQuote) && candle.volumeQuote >= 0
-    ? formatNumber(candle.volumeQuote, 2) : "--"
+type VolumeFields = Pick<PairCandle, "volumeQuote" | "volumeKnown" | "volumeBase">
+type Volume = { value: number; unit: "base" | "quote" }
+
+const validAmount = (value?: number): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0
+
+export const readCandleVolume = (candle?: VolumeFields): Volume | undefined => {
+  if (!candle) return
+  if (candle.volumeKnown !== false && validAmount(candle.volumeQuote)) {
+    return { value: candle.volumeQuote, unit: "quote" }
+  }
+  if (validAmount(candle.volumeBase)) return { value: candle.volumeBase, unit: "base" }
+}
+
+export const formatVolumeAmount = (value: number) =>
+  value > 0 && value < 0.01 ? formatChartAxisPrice(value) : formatNumber(value, 2)
+
+const compactVolume = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 })
+
+export const formatVolumeWithUnit = (value: number, symbol: string) =>
+  `${value >= 1000 ? compactVolume.format(value) : formatVolumeAmount(value)} ${symbol}`
+
+export const indexedPoolVolume = (
+  snapshot: MarketPoolSnapshot["observedVolume"], tf: Timeframe,
+  base: string, quote: string, now = Date.now()
+): Volume | undefined => {
+  const value = snapshot?.amounts[tf]
+  if (!snapshot || !validAmount(value) || !Number.isFinite(snapshot.asOf) ||
+    now - snapshot.asOf > 120_000 || now - snapshot.asOf < -5_000) return
+  if (snapshot.base === base && snapshot.quote === quote) return { value, unit: "quote" }
+  if (snapshot.base === quote && snapshot.quote === base) return { value, unit: "base" }
+}
+
+export const formatCandleVolume = (candle?: VolumeFields) => {
+  const volume = readCandleVolume(candle)
+  return volume ? formatVolumeAmount(volume.value) : "--"
+}
+
+export const observedVolume = (candles: Array<VolumeFields & { bucketStart: number }>) => {
+  let unit: Volume["unit"] | undefined
+  let total = 0
+  let complete = true
+  const bars = new Map<number, number>()
+  for (const candle of candles) {
+    const volume = readCandleVolume(candle)
+    if (!volume) {
+      complete = false
+      continue
+    }
+    if ((unit && unit !== volume.unit) || bars.has(candle.bucketStart)) return
+    unit = volume.unit
+    bars.set(candle.bucketStart, volume.value)
+    total += volume.value
+  }
+  if (unit) return { unit, bars, total: complete && Number.isFinite(total) ? total : undefined }
+}
+
+export const poolVolumeUsd = (
+  amounts: Record<string, number> | undefined,
+  base: string, quote: string, baseUsd?: number, quoteUsd?: number
+) => {
+  if (!amounts) return
+  for (const [key, usd] of [[`${base}|${quote}`, quoteUsd], [`${quote}|${base}`, baseUsd]] as const) {
+    const amount = amounts[key]
+    if (validAmount(amount) && validAmount(usd) && usd > 0 && Number.isFinite(amount * usd)) return amount * usd
+  }
+}
 
 export const TIMEFRAME_BUCKET_MS: Record<Timeframe, number> = {
   "1h": 60 * 1000,
@@ -26,6 +91,18 @@ export const MIN_CANDLES_FOR_CHART: Record<Timeframe, number> = {
   "1h": 20,
   "24h": 12,
   "7d": 18
+}
+
+// Whitespace marks elapsed time only. Keep it out of OHLC, stats and volume.
+export const chartTimeSlots = (candles: PairCandle[], timeframe: Timeframe, now = Date.now()) => {
+  const step = TIMEFRAME_BUCKET_MS[timeframe]
+  const end = Math.floor(now / step) * step
+  const count = TIMEFRAME_LOOKBACK_BUCKETS[timeframe]
+  const byTime = new Map(candles.map(candle => [candle.bucketStart, candle]))
+  return Array.from({ length: count }, (_, index) => {
+    const bucketStart = end - (count - index - 1) * step
+    return { bucketStart, candle: byTime.get(bucketStart) }
+  })
 }
 
 export const formatUsdNoRound = (value: number) => {
@@ -124,12 +201,13 @@ const MONTH_SHORT = [
 
 export const formatChartTime = (timestampMs: number, tf: Timeframe) =>
   new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
     month: tf === "1h" ? undefined : "short",
     day: tf === "1h" ? undefined : "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
-  }).format(new Date(timestampMs))
+  }).format(new Date(timestampMs)) + " UTC"
 
 export const formatChartTickTime = (
   timestampSeconds: number,
@@ -144,10 +222,10 @@ export const formatChartTickTime = (
   const date = new Date(timestampSeconds * 1000)
   if (Number.isNaN(date.getTime())) return ""
 
-  const month = MONTH_SHORT[date.getMonth()] ?? ""
-  const day = String(date.getDate()).padStart(2, "0")
-  const hours = String(date.getHours()).padStart(2, "0")
-  const minutes = String(date.getMinutes()).padStart(2, "0")
+  const month = MONTH_SHORT[date.getUTCMonth()] ?? ""
+  const day = String(date.getUTCDate()).padStart(2, "0")
+  const hours = String(date.getUTCHours()).padStart(2, "0")
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0")
 
   if (tf === "1h") return `${hours}:${minutes}`
 
@@ -163,7 +241,7 @@ export const formatChartTickTime = (
   }
 
   if (tickMarkType === tickMarkTypeEnum.Year) {
-    return `${month} ${day}, ${date.getFullYear()}`
+    return `${month} ${day}, ${date.getUTCFullYear()}`
   }
 
   return `${month} ${day}`

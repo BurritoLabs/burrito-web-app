@@ -30,6 +30,20 @@ describe("shared market candle API", () => {
     expect(candles.map((candle) => candle.bucketStart)).toEqual([1_700_000_000_000, 1_700_001_800_000])
     expect(candles[1].close).toBe(3)
   })
+  it.each([{ chain: "phoenix-1" }, { pair: "terra1other" }, { interval: "2h" },
+    { baseDecimalsVerified: false }, { quoteDecimalsVerified: false }])(
+    "does not render a mismatched or unverified response: %j", async (overrides) => {
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+        status: "ok", chain: "columbus-5", pair: "terra1test", interval: "30m", base: "uluna", quote: "uusd",
+        candles: [{ time: 1_700_000_000, open: 1, high: 3, low: 0.5, close: 2, volume: 4 }],
+        ...overrides
+      })))
+      expect(await fetchSharedPairCandles({
+        chainId: "columbus-5", pairAddress: "terra1test", leftAssetKey: "uluna", rightAssetKey: "uusd",
+        bucketMs: 1_800_000, maxCandles: 48
+      })).toEqual([])
+    }
+  )
   it("maps chart buckets to the server interval contract", () => {
     expect(sharedIntervalForBucketMs(60_000)).toBe("1m")
     expect(sharedIntervalForBucketMs(30 * 60_000)).toBe("30m")
@@ -57,7 +71,7 @@ describe("shared market candle API", () => {
       },
       leftAssetKey: "uusd",
       rightAssetKey: "uluna"
-    })).toEqual([{ bucketStart: 1_700_000_000_000, open: 0.5, high: 1, low: 0.25, close: 0.4, volumeQuote: 0, volumeKnown: false }])
+    })).toEqual([{ bucketStart: 1_700_000_000_000, open: 0.5, high: 1, low: 0.25, close: 0.4, volumeQuote: 0, volumeKnown: false, volumeBase: 9 }])
   })
 
   it("keeps observed prices when volume is missing without claiming zero trading activity", () => {

@@ -21,7 +21,7 @@ export const selectObservedCandles = ({
   const unique = new Map<number, PairCandle>()
   for (const candle of candles) {
     if (
-      !Number.isFinite(candle.bucketStart) ||
+      !Number.isSafeInteger(candle.bucketStart) || candle.bucketStart % bucketMs !== 0 ||
       candle.bucketStart < firstBucket || candle.bucketStart > lastBucket ||
       ![candle.open, candle.high, candle.low, candle.close].every(
         (value) => Number.isFinite(value) && value > 0

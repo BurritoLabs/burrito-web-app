@@ -613,11 +613,14 @@
 
 .leftMetrics {
   display: grid;
+  min-width: 0;
   gap: 3px;
 }
 
 .metricLine {
   display: inline-flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
@@ -627,6 +630,9 @@
 }
 
 .metricLine strong {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--bui-color-text-secondary);
   font-size: 11.5px;
   font-weight: var(--bold);

@@ -8,9 +8,15 @@ type SharedCandle = {
   low?: number
   close?: number
   volume?: number
+  tradeCount?: number
 }
 
 type SharedCandleResponse = {
+  chain?: string
+  pair?: string
+  interval?: string
+  baseDecimalsVerified?: boolean
+  quoteDecimalsVerified?: boolean
   base?: string
   quote?: string
   status?: "ok" | "limited" | "unavailable"
@@ -26,6 +32,7 @@ export type SharedPairCandle = {
   close: number
   volumeQuote: number
   volumeKnown?: boolean
+  volumeBase?: number
 }
 
 const activationRequested = new Set<string>()
@@ -93,7 +100,8 @@ export const normalizeSharedCandles = ({
   leftAssetKey: string
   rightAssetKey: string
 }): SharedPairCandle[] => {
-  if (!Array.isArray(payload.candles)) return []
+  if (!Array.isArray(payload.candles) || payload.status === "unavailable" ||
+    payload.baseDecimalsVerified === false || payload.quoteDecimalsVerified === false) return []
   const left = normalizeAssetId(leftAssetKey)
   const right = normalizeAssetId(rightAssetKey)
   const base = normalizeAssetId(payload.base ?? "")
@@ -110,11 +118,11 @@ export const normalizeSharedCandles = ({
       const high = Number(candle.high)
       const low = Number(candle.low)
       const close = Number(candle.close)
-      const volumeQuote = Number(candle.volume)
-      const volumeKnown = candle.volume !== undefined && candle.volume !== null &&
-        Number.isFinite(volumeQuote) && volumeQuote >= 0
+      const volumeQuote = typeof candle.volume === "number" ? candle.volume : NaN
+      const volumeKnown = Number.isFinite(volumeQuote) && volumeQuote >= 0
       if (
-        !Number.isFinite(bucketStart) ||
+        !Number.isSafeInteger(bucketStart) || bucketStart <= 0 ||
+        (candle.tradeCount !== undefined && (!Number.isSafeInteger(candle.tradeCount) || candle.tradeCount <= 0)) ||
         !Number.isFinite(open) ||
         !Number.isFinite(high) ||
         !Number.isFinite(low) ||
@@ -122,7 +130,8 @@ export const normalizeSharedCandles = ({
         open <= 0 ||
         high <= 0 ||
         low <= 0 ||
-        close <= 0
+        close <= 0 || high < Math.max(open, close) || low > Math.min(open, close) ||
+        (reverse && !Number.isFinite(1 / low))
       ) return null
 
       if (direct) {
@@ -137,10 +146,11 @@ export const normalizeSharedCandles = ({
         high: 1 / low,
         low: 1 / high,
         close: 1 / close,
-        // The API stores quote volume in its native orientation. It cannot be
-        // relabelled honestly after inversion without the matching base volume.
+        // The original quote is now the base. Inverting the closing price
+        // cannot recover the amount traded on the other side of this bar.
         volumeQuote: 0,
-        volumeKnown: false
+        volumeKnown: false,
+        ...(volumeKnown ? { volumeBase: volumeQuote } : {})
       }
     })
     .filter((candle): candle is SharedPairCandle => candle !== null)
@@ -190,7 +200,9 @@ export const fetchSharedPairCandles = async ({
       return await response.json() as SharedCandleResponse
     }, { signal, timeoutMs: 8_000 })
     throwIfRequestAborted(signal)
-    if (!payload) return []
+    if (!payload || (payload.chain !== undefined && payload.chain !== normalizedChainId) ||
+      (payload.pair !== undefined && payload.pair.toLowerCase() !== pairAddress.toLowerCase()) ||
+      (payload.interval !== undefined && payload.interval !== interval)) return []
     if (payload.status === "unavailable") {
       if (payload.limitations?.includes("candles_not_indexed")) {
         void requestSharedPairActivation(normalizedChainId, pairAddress)

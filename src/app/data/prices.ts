@@ -125,7 +125,9 @@ const loadPrices = async (): Promise<PriceMap> => {
   const service = BURRITO_REGISTRY_API_URL ||
     (import.meta.env.DEV ? "/burrito-api" : "https://api.burrito.money")
   try {
-    Object.assign(result, priceMap(await requestJson(`${service}/v1/finder/prices`)))
+    const shared = priceMap(await requestJson(`${service}/v1/finder/prices?display=1`))
+    // Never mix a delayed quote with live fallback assets.
+    if (!shared._meta?.stale || complete(shared)) Object.assign(result, shared)
   } catch { /* Continue with public providers. */ }
   if (complete(result)) {
     setCachedPrices(result)

@@ -118,6 +118,7 @@ export type MarketPoolSnapshot = {
   dexLabel: string
   type: string
   volumes?: MarketVolumeSummary
+  observedVolume?: { asOf: number; base: string; quote: string; amounts: Partial<Record<"1h" | "24h" | "7d", number>> }
   poolAssets: [
     { id: string; amount: string },
     { id: string; amount: string }
@@ -176,6 +177,7 @@ export type PairCandle = {
   close: number
   volumeQuote: number
   volumeKnown?: boolean
+  volumeBase?: number
 }
 
 export type PairTrade = {
@@ -285,7 +287,7 @@ const normalizeLocalCandle = (raw: LocalCandle): PairCandle | null => {
   const high = Number(raw.high)
   const low = Number(raw.low)
   const close = Number(raw.close)
-  const volumeQuote = Number(raw.volumeQuote ?? 0)
+  const volumeQuote = typeof raw.volumeQuote === "number" ? raw.volumeQuote : 0
   // Old snapshot jobs filled quiet intervals with flat zero-volume bars. They
   // have no observation count; only keep their positive-volume swap buckets.
   // New jobs carry tradeCount, so a genuinely observed zero-volume bar stays.
@@ -301,12 +303,13 @@ const normalizeLocalCandle = (raw: LocalCandle): PairCandle | null => {
     !Number.isFinite(high) ||
     !Number.isFinite(low) ||
     !Number.isFinite(close) ||
-    !Number.isFinite(volumeQuote)
+    !Number.isFinite(volumeQuote) || volumeQuote < 0
   ) {
     return null
   }
 
-  return { bucketStart, open, high, low, close, volumeQuote }
+  return { bucketStart, open, high, low, close, volumeQuote,
+    ...(typeof raw.volumeQuote === "number" ? {} : { volumeKnown: false }) }
 }
 
 const parseSwapTicksFromTxResponse = ({
@@ -652,7 +655,7 @@ const evaluateCandleQuality = ({
     .map((candle) => candle.close)
     .filter((value) => Number.isFinite(value) && value > 0)
   const uniqueCloses = new Set(closes.map((value) => roundForSet(value))).size
-  const nonZeroVolumeCount = sorted.filter((candle) => candle.volumeQuote > 0).length
+  const nonZeroVolumeCount = sorted.filter((candle) => candle.volumeQuote > 0 || (candle.volumeBase ?? 0) > 0).length
   const nonZeroVolumeRatio = nonZeroVolumeCount / sorted.length
 
   const firstBucket = sorted[0]?.bucketStart ?? 0
@@ -839,6 +842,7 @@ type MarketIndexPayload = {
     type?: string
     snapshotSource?: "packaged" | "shared"
     snapshotGeneratedAt?: string | null
+    observedVolume?: MarketPoolSnapshot["observedVolume"]
     volumes?: Partial<Record<"1h" | "24h" | "7d", Record<string, number>>>
     assets?: string[]
     bonding?: MarketBondingSnapshot
@@ -857,8 +861,8 @@ const parseMarketVolumeSummary = (
     if (!entry || typeof entry !== "object") return
 
     const normalized = Object.entries(entry).reduce<Record<string, number>>((acc, [key, value]) => {
-      const amount = Number(value)
-      if (!key || !Number.isFinite(amount) || amount < 0) return acc
+      const amount = value
+      if (!key || typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) return acc
       acc[key] = amount
       return acc
     }, {})
@@ -885,6 +889,24 @@ const shouldRefreshLocalPoolSnapshot = (pool: MarketPoolSnapshot) => {
     return !Number.isFinite(amount) || amount <= 0
   })
   return bothSidesEmpty && hasMarketVolume(pool.volumes)
+}
+
+const parseObservedVolume = (entry: MarketPoolSnapshot["observedVolume"], left: string, right: string) => {
+  if (!entry || !Number.isSafeInteger(entry.asOf) || !entry.amounts ||
+    typeof entry.base !== "string" || typeof entry.quote !== "string") return
+  const age = Date.now() - entry.asOf
+  if (age < -5_000 || age > 120_000) return
+  const base = normalizeMarketAssetId(entry.base)
+  const quote = normalizeMarketAssetId(entry.quote)
+  if (!((base === left && quote === right) || (base === right && quote === left))) return
+  const amounts: typeof entry.amounts = {}
+  for (const tf of ["1h", "24h", "7d"] as const) {
+    const value = entry.amounts[tf]
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) amounts[tf] = value
+  }
+  if (Object.keys(amounts).length) {
+    return { asOf: entry.asOf, base: normalizeAssetKey(base), quote: normalizeAssetKey(quote), amounts }
+  }
 }
 
 const parseLocalMarketIndex = (
@@ -983,6 +1005,7 @@ const parseLocalMarketIndex = (
       dexLabel,
       type,
       volumes,
+      observedVolume: snapshotSource === "shared" ? parseObservedVolume(entry.observedVolume, leftId, rightId) : undefined,
       poolAssets: [
         { id: leftId, amount: leftAmount },
         { id: rightId, amount: rightAmount }
@@ -1202,7 +1225,8 @@ const fetchPairCandlesFromLocal = async ({
         low: 1 / item.high,
         close: 1 / item.close,
         volumeQuote: 0,
-        volumeKnown: false
+        volumeKnown: false,
+        ...(item.volumeKnown === false ? {} : { volumeBase: item.volumeQuote })
       } satisfies PairCandle
     })
     .filter((item): item is PairCandle => item !== null)
@@ -1579,7 +1603,7 @@ export const fetchMarketSpotPrice = async ({
 export const fetchMarketPools = async (pairs: MarketDexPair[]) => {
   const local = await fetchLocalMarketIndex()
   const snapshots: MarketPoolSnapshot[] = []
-  const staleLocalVolumes = new Map<string, MarketVolumeSummary | undefined>()
+  const staleLocalVolumes = new Map<string, MarketPoolSnapshot>()
   let pairsToFetch = pairs
 
   if (local?.pools.size) {
@@ -1590,7 +1614,7 @@ export const fetchMarketPools = async (pairs: MarketDexPair[]) => {
         snapshots.push(localPool)
       } else {
         if (localPool) {
-          staleLocalVolumes.set(pair.pair.toLowerCase(), localPool.volumes)
+          staleLocalVolumes.set(pair.pair.toLowerCase(), localPool)
         }
         pairsToFetch.push(pair)
       }
@@ -1606,8 +1630,9 @@ export const fetchMarketPools = async (pairs: MarketDexPair[]) => {
     const resolved = await Promise.all(chunk.map((pair) => fetchPoolForPair(pair, pairDexMap)))
     resolved.forEach((item) => {
       if (!item) return
-      const volumes = staleLocalVolumes.get(item.pair.toLowerCase())
-      snapshots.push(volumes && !item.volumes ? { ...item, volumes } : item)
+      const previous = staleLocalVolumes.get(item.pair.toLowerCase())
+      snapshots.push(previous ? { ...item, volumes: item.volumes ?? previous.volumes,
+        observedVolume: item.observedVolume ?? previous.observedVolume } : item)
     })
   }
 

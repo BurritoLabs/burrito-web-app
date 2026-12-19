@@ -146,7 +146,7 @@
 
 .heroMeta {
   display: grid;
-  grid-template-columns: repeat(5, minmax(64px, auto));
+  grid-template-columns: repeat(5, max-content);
   gap: 0;
   margin: 0 0 6px;
   min-width: 0;
@@ -1259,7 +1259,8 @@
   }
 
   .heroMeta {
-    grid-template-columns: repeat(5, minmax(100px, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    row-gap: 14px;
   }
 
   .heroMetaItem:first-child {
@@ -1305,14 +1306,25 @@
   }
 }
 
+@media (max-width: 880px) {
+  .heroMeta {
+    grid-template-columns: 1fr 1.4fr 1fr;
+  }
+
+  .heroMetaItem:nth-child(4) {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
 @media (max-width: 700px) {
   .pairTitle {
     font-size: 22px;
   }
 
   .heroMeta {
-    grid-template-columns: repeat(5, max-content);
-    padding-bottom: 8px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr) minmax(0, 1.1fr);
+    padding-bottom: 2px;
     margin-bottom: 0;
   }
 
@@ -1321,8 +1333,19 @@
   }
 
   .heroMetaItem {
-    padding: 0 12px;
-    min-width: 76px;
+    padding: 0 0 0 10px;
+    gap: 4px;
+    align-content: start;
+  }
+
+  .heroMetaItem dt, .heroMetaItem dd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  .heroMetaItem dd {
+    font-size: 13px;
   }
 
   .heroInfoRow {

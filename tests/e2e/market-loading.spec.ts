@@ -37,6 +37,59 @@ test("Classic snapshot stays searchable and opens a chart while the live index s
   }
 })
 
+test("one index summary carries reversed volume into the real chart without per-card requests", async ({ page }) => {
+  const pair = "terra1m6ywlgn6wrjuagcmmezzz2a029gtldhey5k552"
+  let chartReads = 0
+  const errors: string[] = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith("/market/index")) return route.fulfill({ json: {
+      chainId: "columbus-5", pairs: [{ pair, dexId: "astroport", type: "xyk",
+        poolAssets: [{ id: "native:uusd", amount: "1000000000" }, { id: "native:uluna", amount: "80000000000" }],
+        assets: ["uusd", "uluna"],
+        observedVolume: { base: "uusd", quote: "uluna", asOf: Date.now(), amounts: { "24h": 1200, "7d": 3250 } }
+      }]
+    } })
+    if (url.pathname.endsWith("/market/candles")) {
+      chartReads++
+      const interval = url.searchParams.get("interval")
+      const bucket = interval === "2h" ? 7200 : 1800
+      const latest = Math.floor(Date.now() / (bucket * 1000)) * bucket
+      return route.fulfill({ json: {
+        status: "ok", pair, chain: "columbus-5", interval, base: "uusd", quote: "uluna",
+        candles: [0, 2].map((gap, i) => ({ time: latest - gap * bucket, tradeCount: 1,
+          open: 80, high: 81, low: 79, close: 80, volume: i ? (interval === "2h" ? 3050 : 1000) : 200 }))
+      } })
+    }
+    if (url.hostname === "127.0.0.1" && route.request().method() === "GET" &&
+      !/^\/(burrito-api|coingecko|keybase|__registry-test)/.test(url.pathname)) return route.continue()
+    return route.fulfill({ json: {} })
+  })
+  await page.goto("/market", { waitUntil: "domcontentloaded" })
+  await page.getByRole("button", { name: "Liquidity", exact: true }).click()
+  await page.getByRole("option", { name: "Volume", exact: true }).click()
+  const card = page.locator(`a[href*="${pair}"]`).first()
+  await expect(card).toContainText("24h Observed vol")
+  expect(chartReads).toBe(0)
+  await card.click()
+  const panel = page.getByRole("region", { name: "Price chart" })
+  await expect(panel.locator("canvas").first()).toBeVisible()
+  const stats = page.locator('dl[aria-label="Market statistics"]')
+  await expect(stats).toContainText("1.2K LUNC")
+  await expect(panel).toContainText("Volume 200 LUNC")
+  for (const [label, amount] of [["7d", "3.25K"], ["24h", "1.2K"]]) {
+    await panel.getByRole("button", { name: label, exact: true }).click()
+    await expect(stats).toContainText(`${amount} LUNC`)
+    await expect(panel).toContainText("Volume 200 LUNC")
+  }
+  expect(await stats.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.goBack()
+  await expect(page.getByPlaceholder("Search pools / tokens / contracts")).toBeVisible()
+  await expect(page.locator("vite-error-overlay")).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test("chart code starts before market history is available", async ({ page }) => {
   await page.route(/\/market\/(index|candles|history|pools|pairs|trades)([./?]|$)/, route => route.fulfill({ json: {} }))
   const requested = page.waitForRequest(/lightweight-charts.*\.js/, { timeout: 15000 })

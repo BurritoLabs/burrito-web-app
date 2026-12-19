@@ -5,7 +5,45 @@ import {
   formatChartAxisPrice,
   formatChartAxisUsd
 } from "../src/app/market/pairChart"
-import { formatCandleVolume } from "../src/app/market/pairChart"
+import { chartTimeSlots, formatCandleVolume, indexedPoolVolume, observedVolume, poolVolumeUsd } from "../src/app/market/pairChart"
+
+describe("observed pair volume", () => {
+  it("requires matching assets and recent indexed volume, including the reversed direction", () => {
+    const entry = { base: "uusd", quote: "uluna", amounts: { "24h": 1200 }, asOf: 1_000_000 }
+    expect(indexedPoolVolume(entry, "24h", "uluna", "uusd", 1_000_000)).toEqual({ unit: "base", value: 1200 })
+    expect(indexedPoolVolume(entry, "24h", "uusd", "uluna", 1_000_000)).toEqual({ unit: "quote", value: 1200 })
+    expect(indexedPoolVolume(entry, "24h", "uluna", "other", 1_000_000)).toBeUndefined()
+    expect(indexedPoolVolume(entry, "24h", "uluna", "uusd", 1_120_001)).toBeUndefined()
+    expect(indexedPoolVolume(entry, "7d", "uluna", "uusd", 1_000_000)).toBeUndefined()
+  })
+  const bar = { open: 2, high: 3, low: 1, close: 1, bucketStart: 60_000,
+    volumeQuote: 0, volumeKnown: false, volumeBase: 0.000001 }
+  it("uses elapsed minutes without drawing a fake bar or counting gaps", () => {
+    const candles = [bar, { ...bar, bucketStart: 180_000, volumeBase: 2 }]
+    const slots = chartTimeSlots(candles, "1h", 3_600_000)
+    expect(slots).toHaveLength(60)
+    expect(slots[1]).toEqual({ bucketStart: 120_000, candle: undefined })
+    expect(slots.filter(slot => slot.candle)).toHaveLength(2)
+    expect(observedVolume(candles)).toMatchObject({ unit: "base", total: 2.000001 })
+    expect(formatCandleVolume(bar)).toBe("0.000001")
+  })
+  it("does not sum unknown, duplicate, mixed-unit or overflowing volumes", () => {
+    const next = { ...bar, bucketStart: 120_000 }
+    expect(observedVolume([bar, { ...next, volumeBase: undefined }])?.total).toBeUndefined()
+    expect(observedVolume([bar, bar])).toBeUndefined()
+    expect(observedVolume([bar, { ...next, volumeKnown: true }])).toBeUndefined()
+    expect(observedVolume([bar, next].map(c => ({ ...c, volumeBase: Number.MAX_VALUE })))?.total).toBeUndefined()
+    expect(formatCandleVolume({ ...bar, volumeBase: -1 })).toBe("--")
+    expect(formatCandleVolume({ ...bar, volumeBase: 0 })).toBe("0")
+  })
+  it("uses only the corresponding asset's USD rate and never double counts both directions", () => {
+    const reverse = { "uusd|uluna": 500 }
+    expect(poolVolumeUsd(reverse, "uluna", "uusd", 0.01, 5)).toBe(5)
+    expect(poolVolumeUsd(reverse, "uluna", "uusd", undefined, 5)).toBeUndefined()
+    expect(poolVolumeUsd({ ...reverse, "uluna|uusd": 0 }, "uluna", "uusd", 0.01, 5)).toBe(0)
+    expect(poolVolumeUsd({ "uusd|uluna": -1 }, "uluna", "uusd", 1, 1)).toBeUndefined()
+  })
+})
 
 describe("pair chart small-price display", () => {
   it("distinguishes unavailable quote volume from a genuinely observed zero", () => {
