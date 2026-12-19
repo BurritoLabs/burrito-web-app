@@ -32,8 +32,7 @@ export const CLASSIC_GAS_PRICE_STEP = {
 export const CLASSIC_READ_ENDPOINTS_CONFIG = {
   lcd: [
     CLASSIC_CHAIN_CONFIG.lcd,
-    "https://lcd.terra-classic.hexxagon.io",
-    "https://api-lunc-lcd.binodes.com"
+    "https://lcd.terra-classic.hexxagon.io"
   ],
   rpc: [
     CLASSIC_CHAIN_CONFIG.rpc,
@@ -71,9 +70,7 @@ export const LUNA_GAS_PRICE_STEP = {
 export const LUNA_READ_ENDPOINTS_CONFIG = {
   lcd: [
     LUNA_CHAIN_CONFIG.lcd,
-    "https://phoenix-lcd.terra.dev",
-    "https://terra-rest.publicnode.com",
-    "https://terra-api.chainroot.io"
+    "https://terra-rest.publicnode.com"
   ],
   rpc: [
     LUNA_CHAIN_CONFIG.rpc,

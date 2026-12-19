@@ -745,6 +745,36 @@ const fetchSourceRegistryToken = async (
     .find(Boolean)
 }
 
+async function fetchIbcTrace(hash: string, { chainId, lcd }: AssetChainScope) {
+  const prefix = lcd + "/ibc/apps/transfer/v1/"
+  if (chainId === "columbus-5") {
+    // Current Classic nodes expose the structured denomination and return
+    // 501 for the legacy trace endpoint. A trace is not a precision source.
+    try {
+      const res = await fetchWithEndpointFallback(prefix + "denoms/" + hash)
+      if (res.ok) {
+        const { denom } = await res.json() as {
+          denom?: { base?: string; trace?: { port_id?: string; channel_id?: string }[] }
+        }
+        if (typeof denom?.base === "string" && denom.base && Array.isArray(denom.trace) &&
+          denom.trace.length && denom.trace.every(hop =>
+            typeof hop?.port_id === "string" && /^[\w.-]+$/.test(hop.port_id) &&
+            typeof hop?.channel_id === "string" && /^channel-\d+$/.test(hop.channel_id))) {
+          return {
+            base_denom: denom.base,
+            path: denom.trace.map(hop => hop.port_id + "/" + hop.channel_id).join("/")
+          }
+        }
+      }
+    } catch {
+      // Older nodes can still answer the legacy query.
+    }
+  }
+  const res = await fetchWithEndpointFallback(prefix + "denom_traces/" + hash)
+  if (!res.ok) return undefined
+  return ((await res.json()) as IbcTraceResponse).denom_trace
+}
+
 const fetchIbcTraceTokenUnshared = async (
   hash: string,
   scope = getAssetChainScope()
@@ -754,12 +784,8 @@ const fetchIbcTraceTokenUnshared = async (
   const cached = getCachedIbcToken(hash, cacheScope)
   if (cached?.decimalsVerified) return cached
 
-  const traceRes = await fetchWithEndpointFallback(
-    `${lcd}/ibc/apps/transfer/v1/denom_traces/${hash}`
-  )
-  if (!traceRes.ok) return undefined
-  const tracePayload = (await traceRes.json()) as IbcTraceResponse
-  const baseDenom = tracePayload?.denom_trace?.base_denom
+  const trace = await fetchIbcTrace(hash, scope)
+  const baseDenom = trace?.base_denom
   if (!baseDenom) return undefined
 
   const sourceToken = await fetchSourceRegistryToken(baseDenom, chainKey)
@@ -791,7 +817,7 @@ const fetchIbcTraceTokenUnshared = async (
     // A short origin denomination/alias is not proof of this local IBC asset's units.
     decimals: readDenomMetadataDecimals(metadata, `ibc/${hash}`),
     decimalsVerified: readDenomMetadataDecimals(metadata, `ibc/${hash}`) !== undefined,
-    path: tracePayload?.denom_trace?.path
+    path: trace.path
   }
   cacheIbcToken(hash, token, cacheScope)
   return token
@@ -1024,7 +1050,7 @@ export const fetchCw20TokenInfos = async (
   contracts: string[],
   fallback: Record<string, Cw20Token> = {},
   scope = getAssetChainScope(),
-  options: { skipFinder?: boolean } = {}
+  options: { skipFinder?: boolean; skipMarketing?: boolean } = {}
 ) => {
   const normalized = Array.from(
     new Set(
@@ -1092,7 +1118,7 @@ export const fetchCw20TokenInfos = async (
               getLocalCw20TokenOverride(contract, scope.chainKey)?.icon
             )
         )
-        if (!hasUsableFallbackIcon) {
+        if (!options.skipMarketing && !hasUsableFallbackIcon) {
           try {
             const marketingQuery = btoa(JSON.stringify({ marketing_info: {} }))
             const marketingResponse = await fetchWithEndpointFallback(
@@ -1121,7 +1147,10 @@ export const fetchCw20TokenInfos = async (
         ) {
           continue
         }
-        cacheCw20TokenInfo(contract, onChain, scope.chainId)
+        // A fast directory read must not suppress a later detail-page logo lookup.
+        if (!options.skipMarketing || hasUsableFallbackIcon) {
+          cacheCw20TokenInfo(contract, onChain, scope.chainId)
+        }
         results[contract] = mergeCw20TokenMetadata({
           contract,
           fallback: fallbackWithFinder[contract],
@@ -1138,7 +1167,7 @@ export const fetchCw20TokenInfos = async (
   return results
 }
 
-export const useResolvedCw20Whitelist = (contracts?: string[]) => {
+export const useResolvedCw20Whitelist = (contracts?: string[], { skipMarketing = false } = {}) => {
   const scope = getAssetChainScope()
   const tokenQuery = useCw20Whitelist()
   const contractsQuery = useCw20Contracts()
@@ -1190,9 +1219,9 @@ export const useResolvedCw20Whitelist = (contracts?: string[]) => {
   )
 
   const resolvedQuery = useQuery({
-    queryKey: ["terra-assets", "cw20-verified", scope.chainId, normalized.join(",")],
+    queryKey: ["terra-assets", "cw20-verified", scope.chainId, normalized.join(","), skipMarketing],
     queryFn: () =>
-      fetchCw20TokenInfos(normalized, verificationBase, scope, { skipFinder: true }),
+      fetchCw20TokenInfos(normalized, verificationBase, scope, { skipFinder: true, skipMarketing }),
     enabled: normalized.length > 0 && finderQuery.isFetched,
     staleTime: 24 * 60 * 60 * 1000
   })

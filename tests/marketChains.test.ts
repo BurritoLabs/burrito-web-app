@@ -64,12 +64,13 @@ describe("chain-specific market registry", () => {
 
     const pairs = await fetchMarketDexPairs()
 
-    expect(fetchMock).toHaveBeenCalledTimes(7)
+    // Registry, launch directory and four Phoenix factories; no Classic index.
+    expect(fetchMock).toHaveBeenCalledTimes(6)
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).includes("/v1/market/index?chain=phoenix-1")
       )
-    ).toBe(true)
+    ).toBe(false)
     expect(pairs.map((pair) => pair.pair)).toEqual([
       lunaPair,
       phoenixPair,

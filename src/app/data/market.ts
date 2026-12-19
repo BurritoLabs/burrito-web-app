@@ -1,5 +1,5 @@
 import { CLASSIC_CHAIN } from "../chain"
-import { getActiveAppChainKey, getActiveAppChainRuntime } from "../activeChain"
+import { getActiveAppChainGeneration, getActiveAppChainKey, getActiveAppChainRuntime } from "../activeChain"
 import {
   fetchLaunchRegistryLaunches,
   isLaunchRegistryConfigured
@@ -1022,6 +1022,9 @@ export const fetchPackagedMarketSnapshot = async (chainId: string) => {
 
 const fetchLocalMarketIndex = async () => {
   const chainId = getActiveAppChainRuntime().chain.chainId
+  // The shared index currently serves Classic only (501 for phoenix-1).
+  // Phoenix pools are read from their own registry and factory contracts.
+  if (chainId === "phoenix-1") return null
   if (
     localMarketIndexCache?.chainId === chainId &&
     Date.now() - localMarketIndexCache.at < LOCAL_INDEX_CACHE_TTL
@@ -1038,12 +1041,11 @@ const fetchLocalMarketIndex = async () => {
     for (const url of [remoteUrl, fallbackUrl]) {
       if (!url) continue
       try {
-        const response = await fetch(url, {
-          headers: { Accept: "application/json" },
-          signal: AbortSignal.timeout(8_000)
-        })
-        if (!response.ok) continue
-        const payload = (await response.json()) as MarketIndexPayload
+        const payload = await withRequestDeadline(async signal => {
+          const response = await fetch(url, { headers: { Accept: "application/json" }, signal })
+          return response.ok ? await response.json() as MarketIndexPayload : null
+        }, { timeoutMs: 4_000 })
+        if (!payload) continue
         if (payload.chainId && payload.chainId !== chainId) continue
         const parsed = parseLocalMarketIndex(payload, url === fallbackUrl ? "packaged" : "shared")
         if (!parsed.pairs.length) continue
@@ -1310,6 +1312,7 @@ const loadFactoryPairsForDex = async (dex: SwapDex) => {
 const loadFactoryMarketPairsForDex = async (
   dex: SwapDex
 ): Promise<MarketDexPair[]> => {
+  const generation = getActiveAppChainGeneration()
   if (!dex.factory || (dex.mode && dex.mode !== "terraswap")) return []
 
   const pairsByAddress = new Map<string, MarketDexPair>()
@@ -1317,6 +1320,7 @@ const loadFactoryMarketPairsForDex = async (
   let startAfter: FactoryPairRecord["asset_infos"]
 
   for (let page = 0; page < 100; page += 1) {
+    if (getActiveAppChainGeneration() !== generation) return []
     try {
       const query = startAfter
         ? { pairs: { limit: 30, start_after: startAfter } }
@@ -1395,19 +1399,9 @@ const getPairDexMap = async () => {
   return promise
 }
 
-export const fetchMarketDexPairs = async (): Promise<MarketDexPair[]> => {
-  const [local, launchpadPairs] = await Promise.all([
-    fetchLocalMarketIndex(),
-    fetchLaunchpadMarketPairs()
-  ])
-  if (local?.pairs.length) {
-    return mergeMarketPairs(local.pairs, launchpadPairs)
-  }
-
-  const [response, factoryPairs] = await Promise.all([
-    fetch(ASSET_DEX_PAIRS_URL),
-    fetchPhoenixFactoryMarketPairs()
-  ])
+const fetchRegistryPairs = async (): Promise<MarketDexPair[]> => {
+  const { name, chainId } = getActiveAppChainRuntime().chain
+  const response = await fetch(ASSET_DEX_PAIRS_URL, { signal: AbortSignal.timeout(4000) })
   if (!response.ok) {
     throw new Error(`Failed to load DEX pairs: ${response.status}`)
   }
@@ -1417,7 +1411,7 @@ export const fetchMarketDexPairs = async (): Promise<MarketDexPair[]> => {
     Record<string, AssetDexPair>
   >
   const payload =
-    pickChainAssets(registry, CLASSIC_CHAIN.name, CLASSIC_CHAIN.chainId) ?? {}
+    pickChainAssets(registry, name, chainId) ?? {}
 
   const externalPairs = Object.entries(payload)
     .filter(([pair, item]) => {
@@ -1434,6 +1428,40 @@ export const fetchMarketDexPairs = async (): Promise<MarketDexPair[]> => {
       assets: [item.assets![0], item.assets![1]] as [string, string]
     }))
 
+  return mergeMarketPairs(externalPairs, [])
+}
+
+// Seed Phoenix while the paginated factory scan is running. Never share
+// registry rows with a different chain or hold on to a failed read.
+let phoenixRegistry: Promise<MarketDexPair[]> | undefined
+export const fetchPhoenixRegistry = () => {
+  if (getActiveAppChainKey() !== "luna") return Promise.resolve([])
+  return phoenixRegistry ??= fetchRegistryPairs().finally(() => { phoenixRegistry = undefined })
+}
+
+export const fetchIndexedPools = async () => {
+  const local = await fetchLocalMarketIndex()
+  return local ? Array.from(local.pools.values()) : []
+}
+
+export const fetchMarketDexPairs = async (): Promise<MarketDexPair[]> => {
+  const generation = getActiveAppChainGeneration()
+  const phoenix = getActiveAppChainKey() === "luna"
+  const [local, launchpadPairs] = await Promise.all([
+    fetchLocalMarketIndex(),
+    fetchLaunchpadMarketPairs()
+  ])
+  if (generation !== getActiveAppChainGeneration()) throw new Error("Market network changed")
+  if (local?.pairs.length) return mergeMarketPairs(local.pairs, launchpadPairs)
+
+  const [externalPairs, factoryPairs] = await Promise.all([
+    (phoenix ? fetchPhoenixRegistry() : fetchRegistryPairs()).catch(() => []),
+    fetchPhoenixFactoryMarketPairs()
+  ])
+  if (generation !== getActiveAppChainGeneration()) throw new Error("Market network changed")
+  if (!externalPairs.length && !factoryPairs.length && !launchpadPairs.length) {
+    throw new Error("Market directory unavailable")
+  }
   return mergeMarketPairs(
     mergeMarketPairs(externalPairs, factoryPairs),
     launchpadPairs

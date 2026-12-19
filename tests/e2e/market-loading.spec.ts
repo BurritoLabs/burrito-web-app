@@ -1,5 +1,42 @@
 import { expect, test } from "@playwright/test"
 
+test("Classic snapshot stays searchable and opens a chart while the live index stalls", async ({ page }) => {
+  const pair = "terra1m6ywlgn6wrjuagcmmezzz2a029gtldhey5k552"
+  const hold = Promise.withResolvers<void>()
+  let indexPending = false
+  let requestedChart = false
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith("/market/index")) {
+      indexPending = true
+      await hold.promise
+      return route.fulfill({ json: {} })
+    }
+    if (url.pathname.endsWith("/market/candles")) requestedChart = true
+    if (url.hostname === "127.0.0.1" && route.request().method() === "GET" &&
+      !/^\/(burrito-api|coingecko|keybase|__registry-test)/.test(url.pathname)) return route.continue()
+    return route.fulfill({ json: {} })
+  })
+  try {
+    await page.goto("/market", { waitUntil: "domcontentloaded" })
+    await expect(page.getByText(/Some pools use a saved snapshot/)).toBeVisible()
+    const rows = page.locator('a[href*="/market/pair/"]')
+    const count = await rows.count()
+    expect(count).toBeGreaterThan(0)
+    await page.getByRole("button", { name: "Load more", exact: true }).click()
+    await expect.poll(() => rows.count()).toBeGreaterThan(count)
+    await page.getByPlaceholder("Search pools / tokens / contracts").fill(pair)
+    await expect(rows).toHaveCount(1)
+    await rows.first().click()
+    await expect(page.getByText(/Saved pool snapshot/)).toBeVisible()
+    expect(indexPending).toBe(true)
+    await expect.poll(() => requestedChart).toBe(true)
+    await expect(page.locator("vite-error-overlay")).toHaveCount(0)
+  } finally {
+    hold.resolve()
+  }
+})
+
 test("chart code starts before market history is available", async ({ page }) => {
   await page.route(/\/market\/(index|candles|history|pools|pairs|trades)([./?]|$)/, route => route.fulfill({ json: {} }))
   const requested = page.waitForRequest(/lightweight-charts.*\.js/, { timeout: 15000 })

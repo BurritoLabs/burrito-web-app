@@ -70,8 +70,21 @@ describe("bounded market transport", () => {
     const assertion = expect(result).rejects.toMatchObject({ name: "TimeoutError" })
     await vi.advanceTimersByTimeAsync(150)
     await assertion
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(signals.every(signal => signal.aborted)).toBe(true)
+  })
+
+  it("falls back on an unsupported LCD read but never replays a POST", async () => {
+    const fetchMock = vi.fn(async (url: string) => new Response(url, { status: 501 }))
+    vi.stubGlobal("fetch", fetchMock)
+    await fetchWithEndpointFallback(lcd)
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url).hostname)).toEqual([
+      "terra-classic-lcd.publicnode.com", "lcd.terra-classic.hexxagon.io"
+    ])
+    fetchMock.mockClear()
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 503 }))
+    expect((await fetchWithEndpointFallback(lcd, { method: "POST" })).status).toBe(503)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it("cancels immediately without trying the next endpoint", async () => {

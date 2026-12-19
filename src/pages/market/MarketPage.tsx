@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query"
+import { useMarketDirectory } from "./useMarketDirectory"
 import PageShell from "../PageShell"
 import { MarketAssetIcon as AssetIcon } from "./MarketPairAssetIcon"
 import styles from "../Market.module.css"
 import {
-  fetchMarketDexPairs,
   fetchMarketPoolLive,
   fetchMarketPools,
-  fetchPackagedMarketSnapshot,
   type MarketPoolSnapshot
 } from "../../app/data/market"
 import {
@@ -100,7 +99,12 @@ type MarketCard = {
   volumes?: Partial<Record<Timeframe, Record<string, number>>>
 }
 
-const PAGE_SIZE = 40
+const PAGE_SIZE = 16
+const EMPTY_POOLS: MarketPoolSnapshot[] = []
+const combinePoolReads = (results: UseQueryResult<MarketPoolSnapshot | null>[]) => ({
+  rows: results.flatMap(row => row.data ? [row.data] : []),
+  loading: results.some(row => row.isLoading)
+})
 const LIVE_POOL_REFRESH_LIMIT = 12
 const SORT_METRIC_OPTIONS: Array<{ value: SortMetric; label: string }> = [
   { value: "change", label: "% Change" },
@@ -223,59 +227,52 @@ const Market = () => {
     ? dexFilter
     : "all"
 
-  const { data: packagedSnapshot } = useQuery({
-    queryKey: ["market", chain.chainId, "packaged-snapshot"],
-    queryFn: () => fetchPackagedMarketSnapshot(chain.chainId),
-    staleTime: Number.POSITIVE_INFINITY
-  })
-
-  const { data: pairs = [], isLoading: isPairsLoading } = useQuery({
-    queryKey: ["market", chain.chainId, "pairs"],
-    queryFn: fetchMarketDexPairs,
-    placeholderData: packagedSnapshot?.pairs,
-    staleTime: 10 * 60 * 1000,
-    refetchInterval: 20 * 60 * 1000
-  })
-
-  const { data: pools = [], isLoading: isPoolsLoading, isPlaceholderData } = useQuery({
-    queryKey: [
-      "market",
-      chain.chainId,
-      "pools",
-      pairs.map((pair) => pair.pair).join(",")
-    ],
+  const { catalog, snapshot: packagedSnapshot, pairs } = useMarketDirectory()
+  const { data: classicPools, isLoading: isPoolsLoading, isPlaceholderData } = useQuery({
+    queryKey: ["market", chain.chainId, "pools", pairs.map(pair => pair.pair).join(",")],
     queryFn: () => fetchMarketPools(pairs),
     placeholderData: packagedSnapshot?.pools,
-    enabled: pairs.length > 0,
-    staleTime: 30 * 1000,
-    refetchInterval: 60 * 1000
+    enabled: chainKey === "lunc" && pairs.length > 0 && !catalog.isPlaceholderData,
+    staleTime: 30_000,
+    refetchInterval: 60_000
   })
 
-  const nativeDenoms = useMemo(() => {
-    const set = new Set<string>()
-    pools.forEach((pool) => {
-      pool.poolAssets.forEach((asset) => {
-        if (!asset.id.startsWith("native:")) return
-        const denom = asset.id.slice(7)
-        if (!denom || denom.startsWith("ibc/")) return
-        set.add(denom.toLowerCase())
-      })
-    })
-    return Array.from(set)
-  }, [pools])
-  const ibcDenoms = useMemo(() => {
-    const set = new Set<string>()
-    pools.forEach((pool) => {
-      pool.poolAssets.forEach((asset) => {
-        if (!asset.id.startsWith("native:ibc/")) return
-        set.add(asset.id.slice(7))
-      })
-    })
-    return Array.from(set)
-  }, [pools])
-  const { data: nativeWhitelist = {} } = useResolvedNativeWhitelist(nativeDenoms)
-  const { data: ibcWhitelist = {} } = useResolvedIbcWhitelist(ibcDenoms)
   const { data: cw20Whitelist = {} } = useResolvedCw20Whitelist()
+  // The Phoenix catalogue has no bulk reserve endpoint. Filter the directory
+  // first and load just one window, sharing each pool read with its detail page.
+  const phoenixPairs = useMemo(() => {
+    if (chainKey !== "luna") return []
+    const keyword = search.trim().toLowerCase()
+    return pairs.filter(pair => {
+      if (effectiveDexFilter !== "all" && getDexFilterBucket(pair) !== effectiveDexFilter) return false
+      if (!keyword) return true
+      const tokens = pair.assets.flatMap(key => {
+        const token = cw20Whitelist[key]
+        return [key, key === "uluna" ? "LUNA" : "", token?.symbol, token?.name]
+      })
+      return [pair.dexLabel, pair.pair, ...tokens].join(" ").toLowerCase().includes(keyword)
+    })
+  }, [chainKey, cw20Whitelist, effectiveDexFilter, pairs, search])
+  const windowSize = chainKey === "luna" ? visibleCount : 0
+  const live = useQueries({
+    queries: phoenixPairs.slice(0, windowSize).map(pair => ({
+      queryKey: ["market", chain.chainId, "pool-live", pair.dexId, pair.pair],
+      queryFn: () => fetchMarketPoolLive(pair),
+      staleTime: 45_000,
+      refetchInterval: 90_000,
+      retry: false
+    })),
+    combine: combinePoolReads
+  })
+  const pools = chainKey === "luna" ? live.rows : classicPools ?? packagedSnapshot?.pools ?? EMPTY_POOLS
+  const hasMorePools = phoenixPairs.length > windowSize
+
+  // Start with registry labels. Delay on-chain metadata until the sorted
+  // viewport settles; a 4,000-pool index is not a batch of user selections.
+  const [requested, setRequested] = useState<{ chain: string; denoms: string[] }>()
+  const denoms = requested?.chain === chain.chainId ? requested.denoms : undefined
+  const { data: nativeWhitelist = {} } = useResolvedNativeWhitelist(denoms)
+  const { data: ibcWhitelist = {} } = useResolvedIbcWhitelist(denoms)
 
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
@@ -783,6 +780,22 @@ const Market = () => {
     [filteredAndSorted, visibleCount]
   )
   const hasMore = filteredAndSorted.length > visible.length
+  const visibleDenoms = useMemo(() => Array.from(new Set(visible.flatMap(card =>
+    [card.left.id, card.right.id].filter(id => id.startsWith("native:") &&
+      id !== "native:uluna" && id !== "native:uusd").map(id => id.slice(7))
+  ))).sort().join(","), [visible])
+  useEffect(() => {
+    if (!visibleDenoms) return
+    const timer = window.setTimeout(() => {
+      setRequested(current => {
+        const previous = current?.chain === chain.chainId ? current.denoms : []
+        const next = new Set([...previous, ...visibleDenoms.split(",")])
+        return next.size === previous.length ? current :
+          { chain: chain.chainId, denoms: Array.from(next) }
+      })
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [chain.chainId, visibleDenoms])
   const visibleCw20Contracts = useMemo(
     () =>
       Array.from(
@@ -797,7 +810,7 @@ const Market = () => {
     [visible]
   )
   const { data: visibleCw20Whitelist = {} } =
-    useResolvedCw20Whitelist(visibleCw20Contracts)
+    useResolvedCw20Whitelist(visibleCw20Contracts, { skipMarketing: true })
   // Reuse strict token_info/supply reads for displayed prices, including pools
   // below the market-cap confidence threshold. Do not verify the whole graph.
   const { data: visibleCw20Supplies = {} } = useCw20Supplies(visibleCw20Contracts)
@@ -837,7 +850,7 @@ const Market = () => {
       )
       return rows.filter((row): row is MarketPoolSnapshot => Boolean(row))
     },
-    enabled: liveRefreshCards.length > 0,
+    enabled: chainKey === "lunc" && liveRefreshCards.length > 0,
     initialData: [],
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000
@@ -911,7 +924,7 @@ const Market = () => {
     liveCardById,
     visible
   ])
-  const isLoading = isPairsLoading || isPoolsLoading
+  const isLoading = pools.length === 0 && (catalog.isLoading || isPoolsLoading || live.loading)
   const selectedSortMetric =
     SORT_METRIC_OPTIONS.find((option) => option.value === sortMetric) ?? SORT_METRIC_OPTIONS[0]
   const selectedDexFilter =
@@ -1160,6 +1173,11 @@ const Market = () => {
             Some pools use a saved snapshot. Live data is not available for these pools. Estimates are not execution quotes.
           </p>
         ) : null}
+        {chainKey === "luna" && (hasMorePools || live.loading) && (
+          <p className={styles.snapshotNotice} role="status">
+            Showing loaded pools only. Search the directory or load more to compare additional pools.
+          </p>
+        )}
         {isLoading ? (
           <section className={`card ${styles.empty}`}>Loading market data...</section>
         ) : displayVisible.length === 0 ? (
@@ -1293,6 +1311,14 @@ const Market = () => {
               </div>
             ) : null}
           </>
+        )}
+        {hasMorePools && !hasMore && !isLoading && (
+          <div className={styles.loadMoreWrap}>
+            <button type="button" className={`uiButton uiButtonPrimary ${styles.loadMore}`}
+              onClick={() => setVisibleCount(prev => prev + PAGE_SIZE)}>
+              Load more pools
+            </button>
+          </div>
         )}
       </div>
     </PageShell>

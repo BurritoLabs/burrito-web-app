@@ -69,7 +69,7 @@ test("a fresh WebView restores a public hash, blocks repeated taps and clears on
   await expect(replacement.getByRole("dialog", { name: "Transaction confirmed" })).toBeVisible()
   expect(await saved(replacement)).toBeNull()
   expect(probe.reads.length).toBeGreaterThan(0)
-  expect(probe.reads.every(host => ["terra-lcd.publicnode.com", "phoenix-lcd.terra.dev"].includes(host))).toBe(true)
+  expect(probe.reads.every(host => ["terra-lcd.publicnode.com", "terra-rest.publicnode.com"].includes(host))).toBe(true)
   expect(probe.unexpected).toEqual([])
 })
 

@@ -37,7 +37,7 @@ test("uncertain receipt survives dismiss and refresh, blocks a second intent and
   included = true
   await dialog.getByRole("button", {name:"Check chain receipt"}).click()
   await expect(page.getByRole("dialog", {name:"Transaction confirmed"})).toBeVisible()
-  expect(reads.every(host => host === "terra-lcd.publicnode.com" || host === "phoenix-lcd.terra.dev")).toBe(true)
+  expect(reads.every(host => host === "terra-lcd.publicnode.com" || host === "terra-rest.publicnode.com")).toBe(true)
   expect(writes).toEqual([])
   expect(await page.evaluate(() => sessionStorage.getItem("burrito:unresolved-tx:v1"))).toBeNull()
 })

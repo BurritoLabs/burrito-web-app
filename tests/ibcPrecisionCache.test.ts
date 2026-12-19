@@ -26,6 +26,32 @@ beforeEach(() => vi.resetModules())
 afterEach(() => vi.unstubAllGlobals())
 
 describe("IBC precision cache scope and retry", () => {
+  it.each([true, false])("prefers current Classic traces, legacy fallback when needed: %s", async modern => {
+    const requests: string[] = []
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      requests.push(url)
+      if (url.endsWith("/denoms/" + hash)) return modern
+        ? Response.json({ denom: { base: "uatom", trace: [{ port_id: "transfer", channel_id: "channel-3" }] } })
+        : new Response(null, { status: 404 })
+      if (url.includes("/denom_traces/")) return Response.json({
+        denom_trace: { base_denom: "uatom", path: "transfer/channel-1" }
+      })
+      if (url.includes("/denoms_metadata/")) return Response.json(bankMetadata("ibc/" + hash, 8))
+      return Response.json({ assets: [] })
+    }))
+    const { fetchResolvedIbcMetadataBatch } = await import("../src/app/data/terraAssets")
+    const result = await fetchResolvedIbcMetadataBatch([hash], {}, {
+      ...scope("https://lcd-classic.invalid"), chainId: "columbus-5"
+    })
+    expect(requests.some(url => url.endsWith("/denoms/" + hash))).toBe(true)
+    expect(requests.some(url => url.includes("/denom_traces/"))).toBe(!modern)
+    expect(result.tokens[hash]).toMatchObject({
+      base_denom: "uatom", decimals: 8, decimalsVerified: true,
+      path: modern ? "transfer/channel-3" : "transfer/channel-1"
+    })
+  })
+
   it("isolates the same chain and hash across LCDs", async () => {
     const requests: string[] = []
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {

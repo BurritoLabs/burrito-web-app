@@ -23,11 +23,11 @@ import {
   type PairCandle,
   fetchPairCandles,
   fetchPairTrades,
-  fetchMarketDexPairs,
+  fetchIndexedPools,
   fetchMarketPoolLive,
-  fetchMarketPools,
   fetchMarketSpotPrice
 } from "../../app/data/market"
+import { useMarketDirectory } from "./useMarketDirectory"
 import {
   useResolvedNativeWhitelist,
   useResolvedIbcWhitelist,
@@ -342,24 +342,16 @@ const MarketPairDetails = () => {
     return decode(params.pairId)
   }, [params.dexId, params.pair, params.pairId])
 
-  const { data: pairs = [], isLoading: isPairsLoading } = useQuery({
-    queryKey: ["market", chain.chainId, "pairs"],
-    queryFn: fetchMarketDexPairs,
-    staleTime: 10 * 60 * 1000,
-    refetchInterval: 20 * 60 * 1000
-  })
-
-  const { data: pools = [], isLoading: isPoolsLoading } = useQuery({
-    queryKey: [
-      "market",
-      chain.chainId,
-      "pools",
-      pairs.map((pair) => pair.pair).join(",")
-    ],
-    queryFn: () => fetchMarketPools(pairs),
-    enabled: pairs.length > 0,
-    staleTime: 2 * 60 * 1000,
-    refetchInterval: 4 * 60 * 1000
+  const { catalog, pairs, snapshot } = useMarketDirectory()
+  // A deep link needs one verified directory entry, not a balance read from
+  // every pool. The index still supplies the USD price graph when available.
+  const { data: pools = [], isLoading: isPoolsLoading, isPlaceholderData } = useQuery({
+    queryKey: ["market", chain.chainId, "indexed-pools"],
+    queryFn: fetchIndexedPools,
+    placeholderData: snapshot?.pools,
+    enabled: chainKey === "lunc",
+    staleTime: 30_000,
+    refetchInterval: 4 * 60_000
   })
 
   const selectedPool = useMemo(() => {
@@ -369,7 +361,8 @@ const MarketPairDetails = () => {
   }, [decodedPairId, pools])
 
   const selectedPairForLivePool = useMemo(() => {
-    if (!selectedPool) return undefined
+    if (!selectedPool) return pairs.find(pair =>
+      `${pair.dexId}:${pair.pair}`.toLowerCase() === decodedPairId.toLowerCase())
     return {
       pair: selectedPool.pair,
       dexId: selectedPool.dexId,
@@ -380,9 +373,9 @@ const MarketPairDetails = () => {
         toPairFallbackAsset(selectedPool.poolAssets[1].id)
       ] as [string, string]
     }
-  }, [selectedPool])
+  }, [decodedPairId, pairs, selectedPool])
 
-  const { data: liveSelectedPool } = useQuery({
+  const { data: liveSelectedPool, isLoading: isLiveLoading, refetch: refreshPool } = useQuery({
     queryKey: [
       "market",
       chain.chainId,
@@ -1326,7 +1319,7 @@ const MarketPairDetails = () => {
     }
   }, [chartLibrary, chartPairId, hasCandles, timeframe])
 
-  const loading = isPairsLoading || isPoolsLoading
+  const loading = !displayPool && (catalog.isLoading || catalog.isPlaceholderData || isPoolsLoading || isLiveLoading || isPlaceholderData)
 
   if (loading) {
     return (
@@ -1340,7 +1333,11 @@ const MarketPairDetails = () => {
     return (
       <PageShell title="Pair details" backTo={fallbackBackTo}>
         <section className={`card ${styles.empty}`}>
-          Pair data is unavailable. Go back to Market and choose another pair.
+          Pair data is unavailable.{" "}
+          <button className="uiButton" type="button" onClick={() => {
+            if (selectedPairForLivePool) void refreshPool()
+            else void catalog.refetch()
+          }}>Retry</button>
         </section>
       </PageShell>
     )
@@ -1391,6 +1388,9 @@ const MarketPairDetails = () => {
       backLabel="Back to market"
     >
       <section className={styles.hero} aria-label="Pair overview">
+        {displayPool?.snapshotSource === "packaged" && !liveSelectedPool ? (
+          <p role="status">Saved pool snapshot. Check a fresh quote before swapping.</p>
+        ) : null}
         <div className={styles.heroTop}>
           <div className={styles.heroLeft}>
             <div className={styles.pairIcons}>

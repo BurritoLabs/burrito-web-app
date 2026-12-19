@@ -24,7 +24,7 @@ const unique = (values: string[]) => Array.from(new Set(values))
 
 const buildFallbackUrls = (url: string) => {
   for (const endpoints of endpointGroups) {
-    const matchedBase = endpoints.find((base) => url.startsWith(base))
+    const matchedBase = endpoints.find((base) => url === base || url.startsWith(base + "/"))
     if (!matchedBase) continue
 
     const suffix = url.slice(matchedBase.length)
@@ -79,8 +79,11 @@ const fetchEndpointResult = async <T>(
   preserveBodyCancellation = false
 ) => {
   const url = input.toString()
-  const urls = buildFallbackUrls(url)
-  const { timeoutMs = DEFAULT_READ_TIMEOUT_MS, signal, ...requestInit } = init
+  const read = ["GET", "HEAD"].includes((init.method ?? "GET").toUpperCase())
+  // Failover is for reads only. Never replay a submission on another node.
+  const urls = read ? buildFallbackUrls(url) : [url]
+  const lcdRead = urls.length > 1 && /\/(cosmwasm|cosmos|ibc)\//.test(url)
+  const { timeoutMs = lcdRead ? 2_500 : DEFAULT_READ_TIMEOUT_MS, signal, ...requestInit } = init
   let lastError: unknown
   let lastResponse: T | undefined
 
@@ -94,7 +97,7 @@ const fetchEndpointResult = async <T>(
         try {
           const response = await fetch(candidate, { ...requestInit, signal: bridge?.signal ?? attemptSignal })
           const value = await consume(response)
-          return { value, fallback: shouldFallbackResponse(response) }
+          return { value, fallback: shouldFallbackResponse(response) || (lcdRead && response.status === 501) }
         } catch (error) {
           bridge?.abort(error)
           throw error
