@@ -470,7 +470,7 @@ const MarketPairDetails = () => {
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
     staleTime: 2 * 60 * 1000,
-    refetchInterval: 5 * 60 * 1000
+    refetchInterval: ({ state }) => state.error || state.data?._meta?.stale ? 60_000 : 5 * 60_000
   })
   const nativePrice = chainKey === "luna" ? prices?.luna : prices?.lunc
 
@@ -1033,7 +1033,8 @@ const MarketPairDetails = () => {
       },
       timeScale: {
         borderVisible: false,
-        rightOffset: 1,
+        fixLeftEdge: true,
+        fixRightEdge: true,
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: (time: Time, tickMarkType: number) => {

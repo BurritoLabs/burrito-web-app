@@ -280,7 +280,7 @@ const Market = () => {
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
     staleTime: 2 * 60 * 1000,
-    refetchInterval: 5 * 60 * 1000
+    refetchInterval: ({ state }) => state.error || state.data?._meta?.stale ? 60_000 : 5 * 60_000
   })
   const nativePrice = chainKey === "luna" ? prices?.luna : prices?.lunc
 

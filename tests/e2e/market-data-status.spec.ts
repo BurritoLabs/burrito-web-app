@@ -88,7 +88,7 @@ test("market price notice clears after retry returns a fresh response without re
   const notice = page.getByRole("status").filter({ hasText: "Price estimates are unavailable." })
   await expect(notice).toBeVisible()
   await expect(notice.getByRole("button", { name: "Retry", exact: true })).toBeEnabled()
-  expect(getPriceRequestCount()).toBeGreaterThan(0)
+  expect(getPriceRequestCount()).toBe(1)
 
   const freshAsOf = Date.now()
   response = { status: 200, body: completePrices(freshAsOf) }
@@ -96,7 +96,7 @@ test("market price notice clears after retry returns a fresh response without re
 
   await expect(notice).toHaveCount(0)
   expect(new URL(page.url()).pathname).toBe("/market")
-  expect(getPriceRequestCount()).toBeGreaterThan(1)
+  expect(getPriceRequestCount()).toBe(2)
   await expect.poll(async () => {
     const cache = await readCachedPrices(page)
     return [cache?.ts, cache?.data?._meta?.asOf]

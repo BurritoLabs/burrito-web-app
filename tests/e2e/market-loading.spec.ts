@@ -40,10 +40,15 @@ test("Classic snapshot stays searchable and opens a chart while the live index s
 test("one index summary carries reversed volume into the real chart without per-card requests", async ({ page }) => {
   const pair = "terra1m6ywlgn6wrjuagcmmezzz2a029gtldhey5k552"
   let chartReads = 0
+  let priceReads = 0
   const errors: string[] = []
   page.on("pageerror", error => errors.push(error.message))
   await page.route("**/*", route => {
     const url = new URL(route.request().url())
+    if (url.pathname.endsWith("/finder/prices")) {
+      priceReads++
+      return route.fulfill({ status: 503, json: { error: "prices_unavailable" } })
+    }
     if (url.pathname.endsWith("/market/index")) return route.fulfill({ json: {
       chainId: "columbus-5", pairs: [{ pair, dexId: "astroport", type: "xyk",
         poolAssets: [{ id: "native:uusd", amount: "1000000000" }, { id: "native:uluna", amount: "80000000000" }],
@@ -84,6 +89,8 @@ test("one index summary carries reversed volume into the real chart without per-
     await expect(panel).toContainText("Volume 200 LUNC")
   }
   expect(await stats.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await expect(page.getByText(/Price estimates are unavailable/).first()).toBeVisible()
+  expect(priceReads).toBe(1)
   await page.goBack()
   await expect(page.getByPlaceholder("Search pools / tokens / contracts")).toBeVisible()
   await expect(page.locator("vite-error-overlay")).toHaveCount(0)
