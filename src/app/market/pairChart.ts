@@ -140,6 +140,14 @@ export const formatChartAxisPrice = (value: number) => {
   return formatNumberNoRoundByNonZeroFractionDigits(rounded, 8, 18)
 }
 
+// The space reserved for volume can extend the spot axis below zero. Keep
+// tick positions intact without labelling that space as negative prices.
+export const formatSpotPriceTicks = (ticks: number[]) => {
+  const span = ticks.reduce((max, tick) => Number.isFinite(tick) ? Math.max(max, Math.abs(tick)) : max, 0)
+  const zeroTolerance = span * Number.EPSILON * 8
+  return ticks.map(tick => Number.isFinite(tick) && tick > zeroTolerance ? formatChartAxisPrice(tick) : "")
+}
+
 export const formatChartAxisUsd = (value: number, quoteUsd?: number) => {
   if (quoteUsd === undefined) return formatChartAxisPrice(value)
   const usdValue = roundChartDisplayValue(value * quoteUsd, 10)

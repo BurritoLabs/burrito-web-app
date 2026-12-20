@@ -3,7 +3,8 @@ import {
   chartPriceMinMove,
   formatAxisPrice,
   formatChartAxisPrice,
-  formatChartAxisUsd
+  formatChartAxisUsd,
+  formatSpotPriceTicks
 } from "../src/app/market/pairChart"
 import { chartTimeSlots, formatCandleVolume, indexedPoolVolume, observedVolume, poolVolumeUsd } from "../src/app/market/pairChart"
 
@@ -46,6 +47,16 @@ describe("observed pair volume", () => {
 })
 
 describe("pair chart small-price display", () => {
+  it("hides non-price tick labels beneath the DO/LUNC chart without shifting ticks", () => {
+    const ticks = [0.000012, 0.000002, 3.3881e-21, 0, -3.3881e-21, -0.000002]
+    expect(formatSpotPriceTicks(ticks)).toEqual(["0.000012", "0.000002", "", "", "", ""])
+  })
+
+  it("preserves real tiny spot prices and suppresses invalid scale labels", () => {
+    expect(formatSpotPriceTicks([NaN, Infinity, 1.23e-20, 2.46e-20])).toEqual(["", "", "1.2300e-20", "2.4600e-20"])
+    expect(formatSpotPriceTicks([])).toEqual([])
+  })
+
   it("distinguishes unavailable quote volume from a genuinely observed zero", () => {
     expect(formatCandleVolume({ volumeQuote: 0, volumeKnown: false })).toBe("--")
     expect(formatCandleVolume({ volumeQuote: 0 })).toBe("0")

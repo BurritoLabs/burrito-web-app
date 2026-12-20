@@ -66,6 +66,7 @@ import {
   readCandleVolume,
   formatAxisPrice,
   formatChartAxisPrice,
+  formatSpotPriceTicks,
   formatChartTickTime,
   formatChartTime,
   formatChartUsdPerBase,
@@ -1026,6 +1027,7 @@ const MarketPairDetails = () => {
       rightPriceScale: {
         borderVisible: false,
         ticksVisible: false,
+        ensureEdgeTickMarksVisible: true,
         scaleMargins: { top: 0.08, bottom: 0.28 }
       },
       leftPriceScale: { visible: false },
@@ -1055,7 +1057,8 @@ const MarketPairDetails = () => {
         }
       },
       localization: {
-        priceFormatter: formatChartAxisPrice
+        priceFormatter: formatChartAxisPrice,
+        tickmarksPriceFormatter: formatSpotPriceTicks
       },
       handleScroll: {
         mouseWheel: true,
