@@ -1,6 +1,9 @@
 import type { RefObject } from "react"
 import type { PairCandle } from "../../app/data/market"
-import { formatChartAxisPrice, formatCandleVolume, readCandleVolume, type Timeframe } from "../../app/market/pairChart"
+import {
+  formatChartAxisPrice, formatCandleVolume, readCandleVolume,
+  MIN_CANDLES_FOR_CHART, TIMEFRAME_LOOKBACK_BUCKETS, type Timeframe
+} from "../../app/market/pairChart"
 import detailStyles from "../MarketPairDetails.module.css"
 import styles from "./MarketPairChartPanel.module.css"
 
@@ -11,6 +14,7 @@ type MarketPairChartPanelProps = {
   chartPairLabel: string
   chartTooltipRef: RefObject<HTMLDivElement | null>
   hasCandles: boolean
+  observedIntervals?: number
   chartUnavailable?: boolean
   isCandlesEnabled: boolean
   isCandlesError: boolean
@@ -48,6 +52,7 @@ const MarketPairChartPanel = ({
   chartPairLabel,
   chartTooltipRef,
   hasCandles,
+  observedIntervals = 0,
   chartUnavailable,
   isCandlesEnabled,
   isCandlesError,
@@ -62,6 +67,9 @@ const MarketPairChartPanel = ({
 }: MarketPairChartPanelProps) => {
   const latestSwap = observedSwapTime(latestObservedSwapAt)
   const volume = readCandleVolume(activeCandle)
+  const sparse = isCandlesEnabled && hasCandles && !chartUnavailable && !isCandlesLoading && !isCandlesError &&
+    Number.isInteger(observedIntervals) && observedIntervals > 0 && observedIntervals < MIN_CANDLES_FOR_CHART[timeframe]
+  const wider = timeframe === "1h" ? "24h" : timeframe === "24h" ? "7d" : null
   return (
   <section className={styles.chartSection} aria-label="Price chart">
     <header className={styles.chartHeader}>
@@ -112,6 +120,15 @@ const MarketPairChartPanel = ({
       )}
     </div>
 
+    {sparse ? (
+      <div className={styles.sparseNote}>
+        <span>Swaps observed in {observedIntervals} of {TIMEFRAME_LOOKBACK_BUCKETS[timeframe]} intervals</span>
+        {wider ? (
+          <button type="button" onClick={() => onTimeframeChange(wider)}>View {wider} history</button>
+        ) : null}
+      </div>
+    ) : null}
+
     {!isCandlesEnabled ? (
       <div className={styles.chartFallback}>Chart unavailable until this pair has a valid price.</div>
     ) : chartUnavailable ? (
@@ -136,9 +153,9 @@ const MarketPairChartPanel = ({
             </time>
           </span>
         ) : null}
-        {timeframe !== "7d" ? (
-          <button type="button" onClick={() => onTimeframeChange(timeframe === "1h" ? "24h" : "7d")}>
-            View {timeframe === "1h" ? "24h" : "7d"} history
+        {wider ? (
+          <button type="button" onClick={() => onTimeframeChange(wider)}>
+            View {wider} history
           </button>
         ) : null}
       </div>

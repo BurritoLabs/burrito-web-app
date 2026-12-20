@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
-import type { IChartApi, IPriceLine, ISeriesApi, MouseEventHandler, Time, UTCTimestamp } from "lightweight-charts"
+import type { IChartApi, IPriceLine, ISeriesApi, ISeriesMarkersPluginApi, MouseEventHandler, SeriesMarker, Time, UTCTimestamp } from "lightweight-charts"
 import PageShell from "../PageShell"
 import SwapPanel from "../components/SwapPanel"
 import MarketPairAssetIcon from "./MarketPairAssetIcon"
@@ -140,6 +140,7 @@ type SidePanelMode = "swap" | "add" | "remove"
 type ChartRuntime = {
   chart: IChartApi
   priceSeries: ISeriesApi<"Candlestick">
+  flatMarkers: ISeriesMarkersPluginApi<Time>
   volumeSeries: ISeriesApi<"Histogram">
   closeLine: IPriceLine
   openLine: IPriceLine
@@ -162,10 +163,20 @@ const updateChartCandles = (
   const light = document.documentElement.dataset.theme === "light"
   const volume = observedVolume(candles)
   const histogram: { time: UTCTimestamp; value: number; color: string }[] = []
+  const flatMarkers: SeriesMarker<Time>[] = []
+  const sparse = candles.length < MIN_CANDLES_FOR_CHART[timeframe]
   runtime.priceSeries.setData(chartTimeSlots(candles, timeframe).map(({ bucketStart, candle }) => {
     const time = Math.floor(bucketStart / 1000) as UTCTimestamp
     if (!candle) return { time }
     candleByTimestamp.set(Number(time), candle)
+    // Point trades have no wick or body. Mark only actual, equal-price
+    // buckets without inventing a minimum price move or connecting gaps.
+    if (sparse && candle.high === candle.low && candle.close === candle.high && candle.open === candle.close) {
+      flatMarkers.push({
+        time, position: "atPriceMiddle", price: candle.close, shape: "circle",
+        size: 1, color: light ? "#137e49" : "#6cec3d"
+      })
+    }
     const value = volume?.bars.get(bucketStart)
     if (value !== undefined) {
       const up = candle.close >= candle.open
@@ -176,6 +187,7 @@ const updateChartCandles = (
     return { time, open: candle.open, high: candle.high, low: candle.low, close: candle.close }
   }))
   runtime.volumeSeries.setData(histogram)
+  runtime.flatMarkers.setMarkers(flatMarkers)
   runtime.candleByTimestamp = candleByTimestamp
   const last = candles[candles.length - 1]
   const priceColor = last.close >= last.open
@@ -1151,6 +1163,7 @@ const MarketPairDetails = () => {
     const runtime: ChartRuntime = {
       chart,
       priceSeries,
+      flatMarkers: chartLibrary.createSeriesMarkers(priceSeries, [], { autoScale: false }),
       volumeSeries,
       closeLine,
       openLine,
@@ -1282,6 +1295,7 @@ const MarketPairDetails = () => {
       themeObserver.disconnect()
       if (chartRuntimeRef.current === runtime) chartRuntimeRef.current = null
       try {
+        runtime.flatMarkers.detach()
         chart.unsubscribeCrosshairMove(handleCrosshairMove)
       } catch {
         // ignore chart teardown race during route changes
@@ -1463,6 +1477,7 @@ const MarketPairDetails = () => {
           chartPairLabel={chartPairLabel}
           chartTooltipRef={chartTooltipRef}
           hasCandles={hasCandles && !!chartLibrary}
+          observedIntervals={candles.length}
           chartUnavailable={hasCandles && chartLibrary === null}
           isCandlesEnabled={Boolean(detail.pool.pair && detailPriceValue)}
           isCandlesError={isCandlesError}

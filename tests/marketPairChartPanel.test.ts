@@ -16,6 +16,7 @@ const baseProps: ComponentProps<typeof MarketPairChartPanel> = {
   onResetView: () => undefined,
   onRetryCandles: () => undefined,
   onTimeframeChange: () => undefined,
+  baseSymbol: "LUNC",
   quoteSymbol: "USTC",
   timeframe: "24h"
 }
@@ -73,6 +74,25 @@ describe("market chart presentation", () => {
   it("distinguishes empty history from invalid-price unavailability", () => {
     expect(render({ activeCandle: undefined, hasCandles: false })).toContain("No observed swaps in this 24h range")
     expect(render({ activeCandle: undefined, hasCandles: false, isCandlesEnabled: false })).toContain("Chart unavailable until this pair has a valid price")
+  })
+
+  it("counts observed intervals separately from trade count and keeps the actual chart", () => {
+    const html = render({ observedIntervals: 3 })
+    expect(html).toContain("Swaps observed in 3 of 48 intervals")
+    expect(html).toContain("View 7d history")
+    expect(html).toContain("LUNC/USTC 24h price chart")
+    expect(render({ timeframe: "1h", observedIntervals: 1 })).toContain("View 24h history")
+    const week = render({ timeframe: "7d", observedIntervals: 1 })
+    expect(week).toContain("Swaps observed in 1 of 84 intervals")
+    expect(week).not.toContain("View 7d history")
+  })
+
+  it("does not claim sparse trading for missing, unavailable, or dense history", () => {
+    for (const props of [
+      { observedIntervals: 0 }, { observedIntervals: 12 }, { observedIntervals: NaN },
+      { observedIntervals: 3, isCandlesLoading: true }, { observedIntervals: 3, isCandlesError: true },
+      { observedIntervals: 3, isCandlesEnabled: false }, { observedIntervals: 3, chartUnavailable: true }
+    ]) expect(render(props)).not.toContain("Swaps observed in")
   })
 
   it("offers a wider range without substituting invented bars", () => {

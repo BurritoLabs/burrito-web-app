@@ -148,6 +148,35 @@
   font-size: 12px;
 }
 
+.sparseNote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 10px;
+  padding: 4px 14px;
+  background: var(--market-tint, #18221c);
+  color: var(--market-muted, #a5b3aa);
+  font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.sparseNote button {
+  flex: none;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bui-color-brand-text, #18a764);
+  font: inherit;
+  font-weight: var(--semibold, 600);
+  cursor: pointer;
+}
+
+.sparseNote button:hover {
+  text-decoration: underline;
+}
+
 .chartCanvas {
   position: relative;
   width: 100%;
@@ -188,6 +217,7 @@
   cursor: pointer;
 }
 
+.sparseNote button:focus-visible,
 .chartFallback button:focus-visible {
   outline: 2px solid var(--bui-color-brand-text, #18a764);
   outline-offset: 2px;
