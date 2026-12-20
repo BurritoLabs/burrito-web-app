@@ -1,7 +1,7 @@
 {
   "version": 1,
   "generatedFrom": "src/app/config/chainConfig.ts",
-  "sourceSha256": "5c56683cfe5725c6429471a1d8fa381220e7196931649206d5a48d321d9a1be2",
+  "sourceSha256": "4f7bdfd7acd80904028ec64f18803ea5183a9f60e9b4f53bb3294bbfb85680a6",
   "keyAlgorithm": "secp256k1",
   "chains": [
     {
@@ -44,8 +44,7 @@
         ],
         "lcd": [
           "https://terra-classic-lcd.publicnode.com",
-          "https://lcd.terra-classic.hexxagon.io",
-          "https://api-lunc-lcd.binodes.com"
+          "https://lcd.terra-classic.hexxagon.io"
         ],
         "fcd": [
           "https://terra-classic-public-api.publicnode.com",
@@ -88,9 +87,7 @@
         ],
         "lcd": [
           "https://terra-lcd.publicnode.com",
-          "https://phoenix-lcd.terra.dev",
-          "https://terra-rest.publicnode.com",
-          "https://terra-api.chainroot.io"
+          "https://terra-rest.publicnode.com"
         ],
         "fcd": [
           "https://phoenix-fcd.terra.dev"
