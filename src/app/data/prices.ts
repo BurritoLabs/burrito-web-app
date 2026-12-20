@@ -18,6 +18,7 @@ export type PriceMap = Partial<Record<"luna" | "lunc" | "ustc", PriceEntry>> & {
 
 const PRICE_CACHE_KEY = "burritoPriceCache"
 const PRICE_CACHE_TTL_MS = 5 * 60 * 1000
+const MAX_SERVER_CLOCK_LEAD_MS = 5_000
 const PROVIDER_TIMEOUT_MS = 5_000
 const keys = ["luna", "lunc", "ustc"] as const
 const record = (value: unknown): Record<string, unknown> =>
@@ -42,16 +43,19 @@ const priceEntry = (value: unknown): PriceEntry | undefined => {
   }
 }
 
-const priceMap = (value: unknown): PriceMap => {
+const priceMap = (value: unknown, origin: "server" | "cache"): PriceMap => {
   const source = record(value)
   const result: PriceMap = {}
   if (source._meta !== undefined) {
     const meta = record(source._meta)
     const asOf = finite(meta.asOf)
-    // Server cache age is part of the data contract, not the HTTP arrival time.
-    if (asOf === undefined || asOf <= 0 || asOf > Date.now() ||
-      Date.now() - asOf >= PRICE_CACHE_TTL_MS || typeof meta.stale !== "boolean") return {}
-    result._meta = { asOf, stale: meta.stale }
+    // A phone slightly behind the server must not discard a fresh snapshot.
+    // Never give a quote extra lifetime, or accept a future timestamp from disk.
+    const now = Date.now()
+    const lead = origin === "server" ? MAX_SERVER_CLOCK_LEAD_MS : 0
+    if (asOf === undefined || asOf <= 0 || asOf > now + lead ||
+      now - asOf >= PRICE_CACHE_TTL_MS || typeof meta.stale !== "boolean") return {}
+    result._meta = { asOf: Math.min(asOf, now), stale: meta.stale }
   }
   for (const key of keys) {
     const entry = priceEntry(source[key])
@@ -70,7 +74,7 @@ export const getCachedPrices = (): { ts: number; data: PriceMap } | undefined =>
     const ts = finite(parsed.ts)
     const age = ts === undefined ? NaN : Date.now() - ts
     if (ts === undefined || age < 0 || age >= PRICE_CACHE_TTL_MS) return undefined
-    const data = priceMap(parsed.data)
+    const data = priceMap(parsed.data, "cache")
     // A partial cache must not suppress a new attempt to obtain missing assets.
     return complete(data) ? { ts: Math.min(ts, data._meta?.asOf ?? ts), data } : undefined
   } catch {
@@ -125,7 +129,7 @@ const loadPrices = async (): Promise<PriceMap> => {
   const service = BURRITO_REGISTRY_API_URL ||
     (import.meta.env.DEV ? "/burrito-api" : "https://api.burrito.money")
   try {
-    const shared = priceMap(await requestJson(`${service}/v1/finder/prices?display=1`))
+    const shared = priceMap(await requestJson(`${service}/v1/finder/prices?display=1`), "server")
     // Never mix a delayed quote with live fallback assets.
     if (!shared._meta?.stale || complete(shared)) Object.assign(result, shared)
   } catch { /* Continue with public providers. */ }

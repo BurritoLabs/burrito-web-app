@@ -41,6 +41,36 @@ afterEach(() => {
 })
 
 describe("price provider fallbacks", () => {
+  it.each([1, 680, 5_000])("tolerates %i ms of provider clock lead without extending the cache", async (lead) => {
+    vi.useFakeTimers()
+    const now = Date.now()
+    const snapshot = { ...validPrices, _meta: { asOf: now + lead, stale: false } }
+    const fetchMock = vi.fn(async () => json(snapshot))
+    vi.stubGlobal("fetch", fetchMock)
+    const bounded = { ...validPrices, _meta: { asOf: now, stale: false } }
+    expect(await fetchPrices()).toEqual(bounded)
+    expect(getCachedPrices()).toEqual({ ts: now, data: bounded })
+    expect(await fetchPrices()).toEqual(bounded)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(300_000)
+    expect(getCachedPrices()).toBeUndefined()
+  })
+
+  it("keeps stale flags and rejects larger leads and future-dated local entries", async () => {
+    vi.useFakeTimers()
+    const now = Date.now()
+    const shifted = { ...validPrices, _meta: { asOf: now + 800, stale: true } }
+    cache({ ts: now, data: shifted })
+    expect(getCachedPrices()).toBeUndefined()
+    const fetchMock = vi.fn(async (url: string) => url.includes("/v1/finder/prices")
+      ? json(shifted) : new Response(null, { status: 503 }))
+    vi.stubGlobal("fetch", fetchMock)
+    expect((await fetchPrices())._meta).toEqual({ asOf: now, stale: true })
+    shifted._meta.asOf = now + 5_001
+    await expect(fetchPrices()).rejects.toThrow("Current prices are unavailable")
+    expect(getCachedPrices()?.data._meta).toEqual({ asOf: now, stale: true })
+  })
+
   it("retains the backend as-of time and retries a stale snapshot instead of renewing it", async () => {
     const asOf = Date.now() - 120_000
     const snapshot = { ...validPrices, _meta: { asOf, stale: true } }
