@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
+import { priceRefreshOptions } from "../../app/data/prices"
 import { useQuery } from "@tanstack/react-query"
 import PageShell from "../PageShell"
 import styles from "../Dashboard.module.css"
@@ -215,8 +216,7 @@ const Dashboard = () => {
   const pricesQuery = useQuery({
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
-    staleTime: 2 * 60 * 1000,
-    refetchInterval: 5 * 60 * 1000
+    ...priceRefreshOptions
   })
   const prices = pricesQuery.data
 

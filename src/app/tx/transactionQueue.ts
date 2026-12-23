@@ -1,24 +1,16 @@
-const transactionTails = new Map<string, Promise<void>>()
+// A second click is not permission to ask for another signature later.
+// Both composite and split sign/broadcast paths share this synchronous guard.
+const inFlight = new Set<string>()
 
-export const runSerializedTransaction = async <T>(
+export const runExclusiveTransaction = async <T>(
   key: string,
   operation: () => Promise<T>
 ): Promise<T> => {
-  const previous = transactionTails.get(key) ?? Promise.resolve()
-  let release: () => void = () => {}
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const tail = previous.catch(() => undefined).then(() => gate)
-  transactionTails.set(key, tail)
-
-  await previous.catch(() => undefined)
+  if (inFlight.has(key)) throw new Error("A transaction is already in progress for this account.")
+  inFlight.add(key)
   try {
     return await operation()
   } finally {
-    release()
-    if (transactionTails.get(key) === tail) {
-      transactionTails.delete(key)
-    }
+    inFlight.delete(key)
   }
 }

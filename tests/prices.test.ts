@@ -179,10 +179,11 @@ describe("price provider fallbacks", () => {
   })
 
   it("returns a complete fresh cache without network requests", async () => {
-    cache({ ts: Date.now() - 1000, data: validPrices })
+    const ts = Date.now() - 1000
+    cache({ ts, data: validPrices })
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
-    expect(await fetchPrices()).toEqual(validPrices)
+    expect(await fetchPrices()).toEqual({ ...validPrices, _meta: { asOf: ts, stale: false } })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

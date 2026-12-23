@@ -18,6 +18,7 @@ export type PriceMap = Partial<Record<"luna" | "lunc" | "ustc", PriceEntry>> & {
 
 const PRICE_CACHE_KEY = "burritoPriceCache"
 const PRICE_CACHE_TTL_MS = 5 * 60 * 1000
+const PRICE_REFRESH_AGE_MS = PRICE_CACHE_TTL_MS - 30_000
 const MAX_SERVER_CLOCK_LEAD_MS = 5_000
 const PROVIDER_TIMEOUT_MS = 5_000
 const keys = ["luna", "lunc", "ustc"] as const
@@ -200,7 +201,28 @@ export const refreshPrices = (): Promise<PriceMap> => {
 
 export const fetchPrices = (): Promise<PriceMap> => {
   const cached = getCachedPrices()
-  if (cached && !cached.data._meta?.stale) return Promise.resolve(cached.data)
+  if (cached && !cached.data._meta?.stale && Date.now() - cached.ts < PRICE_REFRESH_AGE_MS) {
+    // Fallback providers can omit metadata. Retain their original local read
+    // time instead of letting each query mount renew the five-minute window.
+    return Promise.resolve(cached.data._meta ? cached.data : {
+      ...cached.data, _meta: { asOf: cached.ts, stale: false }
+    })
+  }
   // Both chains use the same global USD prices but have different React Query keys.
   return refreshPrices()
+}
+
+// Navigation must not restart the lifetime of an existing quote. Leave room
+// for a slow upstream, but don't hot-loop if it keeps returning the same data.
+export const priceRefreshOptions = {
+  staleTime: 60_000,
+  refetchOnWindowFocus: "always" as const,
+  refetchInterval: ({ state }: {
+    state: { data?: PriceMap; dataUpdatedAt: number; error: unknown }
+  }) => {
+    const { data, error, dataUpdatedAt } = state
+    if (error || !data || !complete(data) || data._meta?.stale) return 60_000
+    const asOf = data._meta?.asOf ?? dataUpdatedAt
+    return Math.max(15_000, asOf + PRICE_REFRESH_AGE_MS - Date.now())
+  }
 }

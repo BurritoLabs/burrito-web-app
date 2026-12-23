@@ -27,7 +27,7 @@ import {
 } from "../config/chainConfig"
 import { asTxConfirmationUnknown } from "../tx/broadcastOutcome"
 import { noteSignedTxForConfirmation } from "../tx/receiptJournal"
-import { runSerializedTransaction } from "../tx/transactionQueue"
+import { runExclusiveTransaction } from "../tx/transactionQueue"
 
 type EncodeObjectLike = {
   typeUrl: string
@@ -345,7 +345,7 @@ const connectClassicClientWithFallback = async (
 
   const signAndBroadcastOnce: ClassicSigningClient["signAndBroadcast"] = (
     signerAddress, messages, fee, memo = ""
-  ) => runSerializedTransaction(`${chainId}:${signerAddress}`, async () => {
+  ) => runExclusiveTransaction(`${chainId}:${signerAddress}`, async () => {
     assertSigningContext()
     // Same multiplier and rounding as the pinned CosmJS default for "auto".
     const usedFee = fee === "auto"

@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useRef, type SyntheticEvent } from "react"
+import { priceRefreshOptions } from "../../app/data/prices"
 import { useQuery } from "@tanstack/react-query"
 import PageShell from "../PageShell"
 import styles from "../Stake.module.css"
@@ -204,7 +205,7 @@ const Stake = () => {
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
-    staleTime: 300_000
+    ...priceRefreshOptions
   })
   const activeNativePrice =
     chainKey === "luna" ? prices?.luna?.usd : prices?.lunc?.usd

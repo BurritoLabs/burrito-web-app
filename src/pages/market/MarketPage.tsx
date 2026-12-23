@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { priceRefreshOptions } from "../../app/data/prices"
 import { Link, useLocation } from "react-router-dom"
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useMarketDirectory } from "./useMarketDirectory"
@@ -279,8 +280,7 @@ const Market = () => {
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
-    staleTime: 2 * 60 * 1000,
-    refetchInterval: ({ state }) => state.error || state.data?._meta?.stale ? 60_000 : 5 * 60_000
+    ...priceRefreshOptions
   })
   const nativePrice = chainKey === "luna" ? prices?.luna : prices?.lunc
 

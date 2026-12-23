@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { priceRefreshOptions } from "../../app/data/prices"
 import { useQuery } from "@tanstack/react-query"
 import { signAndConfirmOnce } from "../../app/tx/signAndConfirmOnce"
 import styles from "../Swap.module.css"
@@ -1194,8 +1195,7 @@ const SwapPanel = ({
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
-    staleTime: 5 * 60 * 1000,
-    refetchInterval: 5 * 60 * 1000
+    ...priceRefreshOptions
   })
 
   const focusedCw20Contracts = useMemo(() => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo } from "react"
+import { priceRefreshOptions } from "../data/prices"
 import { useQuery } from "@tanstack/react-query"
 import { CLASSIC_DENOMS } from "../chain"
 import { useAppChain } from "../appChainContext"
@@ -231,8 +232,7 @@ export const useWalletAssets = (accountAddress?: string) => {
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
-    staleTime: 5 * 60 * 1000,
-    refetchInterval: 5 * 60 * 1000,
+    ...priceRefreshOptions,
     initialData: cachedPrices?.data,
     initialDataUpdatedAt: cachedPrices?.ts
   })

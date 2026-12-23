@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { priceRefreshOptions } from "../../app/data/prices"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import type { IChartApi, IPriceLine, ISeriesApi, ISeriesMarkersPluginApi, MouseEventHandler, SeriesMarker, Time, UTCTimestamp } from "lightweight-charts"
@@ -482,8 +483,7 @@ const MarketPairDetails = () => {
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
     queryFn: fetchPrices,
-    staleTime: 2 * 60 * 1000,
-    refetchInterval: ({ state }) => state.error || state.data?._meta?.stale ? 60_000 : 5 * 60_000
+    ...priceRefreshOptions
   })
   const nativePrice = chainKey === "luna" ? prices?.luna : prices?.lunc
 

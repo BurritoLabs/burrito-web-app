@@ -124,6 +124,40 @@ test("a delayed display snapshot keeps its time and retry replaces it with a fre
   await expect.poll(async () => (await readCachedPrices(page))?.ts).toBe(fresh)
 })
 
+test("market refreshes from quote time before a cached price expires", async ({ page }, testInfo) => {
+  const errors: string[] = []
+  page.on("pageerror", error => errors.push(error.message))
+  page.on("console", message => {
+    if (["warning", "error"].includes(message.type()) &&
+        !message.text().startsWith("Failed to load resource:")) errors.push(message.text())
+  })
+  const now = Date.now()
+  const asOf = now - PRICE_MAX_AGE_MS + 60_000
+  await page.clock.install({ time: new Date(now) })
+  await page.addInitScript(({ key, data, ts }) => {
+    localStorage.setItem(key, JSON.stringify({ data, ts }))
+  }, { key: PRICE_CACHE_KEY, data: completePrices(asOf), ts: asOf })
+  const requests = await installMarketNetworkMocks(page, () => ({
+    status: 200, body: completePrices(now + 30_000)
+  }))
+  await page.goto("/market")
+  await expect(page.getByRole("heading", { name: "Market", exact: true })).toBeVisible()
+  await expect.poll(async () => (await readCachedPrices(page))?.ts).toBe(asOf)
+  expect(requests()).toBe(0)
+  await page.clock.fastForward(35_000)
+  await expect.poll(async () => (await readCachedPrices(page))?.ts).toBe(now + 30_000)
+  await page.clock.fastForward(30_000)
+  await expect(page).toHaveURL(/\/market$/)
+  await expect(page).toHaveTitle(/Burrito/)
+  await expect(page.locator("vite-error-overlay")).toHaveCount(0)
+  await expect(page.getByText("Price estimates are delayed.", { exact: false })).toHaveCount(0)
+  expect(requests()).toBe(1)
+  expect(errors).toEqual([])
+  if (process.env.BURRITO_QA_SCREENSHOTS) {
+    await page.screenshot({ path: testInfo.outputPath("fresh-prices.png") })
+  }
+})
+
 test("market price notice appears when mounted fresh metadata ages past five minutes", async ({
   page
 }) => {
