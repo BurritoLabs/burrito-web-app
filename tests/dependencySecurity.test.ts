@@ -102,14 +102,26 @@ it("rejects oversized constrained Zod collections before parsing elements and ac
   }
 })
 
-it("serializes comma-format query arrays with non-callable own toString without throwing", () => {
-  const qs = require("qs") as { stringify: (input: unknown, options: Record<string, unknown>) => string }
-  for (const encodeValuesOnly of [false, true]) {
-    expect(() => qs.stringify({ a: [{ toString: "synthetic-only" }] }, {
-      arrayFormat: "comma", encodeValuesOnly
-    })).not.toThrow()
-    expect(qs.stringify({ a: ["one", "two"] }, { arrayFormat: "comma", encodeValuesOnly }))
-      .toBe(encodeValuesOnly ? "a=one,two" : "a=one%2Ctwo")
+it("keeps obsolete Node shims and their query parser out of all lockfile paths", () => {
+  const { packages } = require("../package-lock.json")
+  for (const name of ["crypto-browserify", "vm-browserify", "qs"]) {
+    expect(Object.keys(packages).filter(key => key.endsWith(`node_modules/${name}`))).toEqual([])
+    expect(() => require.resolve(name)).toThrow()
+  }
+})
+
+it("resolves the reviewed Axios and WalletConnect toolkit versions, including nested installs", () => {
+  const { packages } = require("../package-lock.json")
+  for (const [name, minimumMinor, minimumPatch] of [["axios", 21, 0], ["es-toolkit", 53, 1]] as const) {
+    const locations = Object.keys(packages).filter(key => key.endsWith(`node_modules/${name}`))
+    expect(locations.length).toBeGreaterThan(0)
+    for (const location of locations) {
+      const version = packages[location].version
+      expect(version).toMatch(/^1\.\d+\.\d+$/)
+      const [, minor, patch] = version.split(".").map(Number)
+      expect(minor > minimumMinor || (minor === minimumMinor && patch >= minimumPatch)).toBe(true)
+      expect(JSON.parse(readFileSync(join(location, "package.json"), "utf8")).version).toBe(version)
+    }
   }
 })
 

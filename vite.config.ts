@@ -1,7 +1,9 @@
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
-import { nodePolyfills } from "vite-plugin-node-polyfills"
+import { createRequire } from "node:module"
 import { execFileSync } from "node:child_process"
+
+const resolveBrowser = createRequire(import.meta.url).resolve
 
 const getGitRelease = () => {
   try {
@@ -32,17 +34,18 @@ export default defineConfig({
   define: {
     __BURRITO_RELEASE__: JSON.stringify(appRelease)
   },
-  plugins: [
-    react(),
-    nodePolyfills({
-      globals: {
-        Buffer: true,
-        global: true,
-        process: true
-      },
-      protocolImports: true
-    })
-  ],
+  plugins: [react()],
+  // The browser wallet only needs these Node compatibility imports.
+  // Do not ship a second crypto implementation or a VM to the browser.
+  resolve: {
+    alias: {
+      buffer: resolveBrowser("buffer/"),
+      events: resolveBrowser("events/"),
+      stream: resolveBrowser("stream-browserify"),
+      string_decoder: resolveBrowser("string_decoder/"),
+      util: resolveBrowser("util/")
+    }
+  },
   build: {
     manifest: true,
     minify: "terser",
@@ -54,6 +57,7 @@ export default defineConfig({
           if (hasPackage(id, "lightweight-charts")) return "chart"
           if (hasPackage(id, "@tanstack/react-query")) return "query"
           if (hasPackage(id, "cosmjs-types")) return "cosmos-proto"
+          if (hasPackage(id, "@keplr-wallet/proto-types")) return "keplr-proto"
           if (hasPackage(id, "@terra-money")) return "terra-tools"
           if (hasPackage(id, "protobufjs") || hasPackage(id, "long")) {
             return "protobuf"
