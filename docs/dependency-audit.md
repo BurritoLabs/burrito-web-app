@@ -1,5 +1,23 @@
 # Dependency Audit
 
+## Release follow-up — 2026-12-23 (Toronto)
+
+Both the production and complete npm graphs report 12 low package entries,
+all tracing to [GHSA-848j-6mx2-7j84](https://github.com/advisories/GHSA-848j-6mx2-7j84).
+The locked Keplr stack brings in elliptic 6.6.1 directly through
+@keplr-wallet/crypto and through bip32 → tiny-secp256k1. Upstream has no
+patched elliptic release at review time. This is **not** a resolution. Do not
+downgrade the wallet stack, override its signing primitives, or dismiss this
+advisory. Recheck a supported wallet SDK migration ahead of release.
+
+Axios 1.23.0 and es-toolkit 1.53.1 under WalletConnect resolve the two elevated
+advisory families. Browser-specific imports replace the broad Node shim plugin.
+The gate checks each remaining low advisory by URL and package, and rejects
+unknown or cyclic dependency paths even if the count stays the same. The
+obsolete @cosmos-kit/react allowance was removed. There is no elevated exception.
+Desktop and mobile regression coverage uses test fixtures; these checks do not
+certify live wallet signing or a transaction on a public chain.
+
 ## Release follow-up — 2026-11-06 (Toronto)
 
 Vitest is pinned to 4.1.12 and qs resolves to 6.17.1. Only the
@@ -35,8 +53,8 @@ Both dependency scopes are checked in normal frontend CI, the weekly/manual
 
 ## Current Baseline
 
-- Reviewed: 2026-08-08
-- Review again by: 2026-11-08
+- Reviewed: 2026-12-23
+- Review again by: 2027-01-23
 - Known findings: 12 low, 0 moderate, 0 high, 0 critical
 - Scope: production dependencies only (`npm audit --omit=dev`)
 
@@ -53,7 +71,8 @@ The accepted package names, exact advisory URLs, and maximum count live in
 `scripts/dependency-audit-baseline.json`. `npm run check:audit` fails when:
 
 - an elevated finding is not matched by an exact reviewed advisory and package;
-- the low-risk count exceeds the reviewed baseline; or
+- the low-risk count exceeds the reviewed baseline;
+- a new low-risk advisory, missing reference or cycle appears in the graph; or
 - a low-risk finding appears in a package that was not reviewed.
 
 ## Review Procedure

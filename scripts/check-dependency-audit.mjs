@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { verifiedLocalDependencyFixes } from "./local-dependency-fixes.mjs"
+import { unreviewedLowPackages } from "./reviewed-low-advisories.mjs"
 
 const baselineUrl = new URL("./dependency-audit-baseline.json", import.meta.url)
 const baseline = JSON.parse(await readFile(baselineUrl, "utf8"))
@@ -114,6 +115,10 @@ if (lowCount > baseline.maxLow) {
 }
 if (unexpected.length > 0) {
   failures.push(`new low-risk packages: ${unexpected.join(", ")}`)
+}
+const unreviewed = unreviewedLowPackages(report.vulnerabilities, lowPackages, baseline.reviewedLowAdvisories)
+if (unreviewed.length > 0) {
+  failures.push(`new or unresolved low-risk advisories: ${unreviewed.join(", ")}`)
 }
 
 if (failures.length > 0) {
