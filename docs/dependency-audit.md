@@ -2,13 +2,12 @@
 
 ## Release follow-up — 2026-12-23 (Toronto)
 
-Both the production and complete npm graphs report 12 low package entries,
-all tracing to [GHSA-848j-6mx2-7j84](https://github.com/advisories/GHSA-848j-6mx2-7j84).
-The locked Keplr stack brings in elliptic 6.6.1 directly through
-@keplr-wallet/crypto and through bip32 → tiny-secp256k1. Upstream has no
-patched elliptic release at review time. This is **not** a resolution. Do not
-downgrade the wallet stack, override its signing primitives, or dismiss this
-advisory. Recheck a supported wallet SDK migration ahead of release.
+The 12 low package entries for
+[GHSA-848j-6mx2-7j84](https://github.com/advisories/GHSA-848j-6mx2-7j84)
+disappeared after removing the unused elliptic dependency path from the metadata
+adapter. See vendor/keplr-registry/README.md. This does not patch elliptic,
+override any signing primitive or change Keplr's provider. Neither the
+production nor the full locked graph includes that library.
 
 Axios 1.23.0 and es-toolkit 1.53.1 under WalletConnect resolve the two elevated
 advisory families. Browser-specific imports replace the broad Node shim plugin.
@@ -48,20 +47,17 @@ Both dependency scopes are checked in normal frontend CI, the weekly/manual
 
 - `npm run check:audit` retains the reviewed production-only baseline below.
 - `npm run check:audit:all` explicitly includes development dependencies and
-  fails on moderate, high or critical findings. Do not omit build dependencies:
-  Vite's Node polyfill plugin can put some of them in the browser bundle.
+  fails on low, moderate, high or critical findings.
 
 ## Current Baseline
 
 - Reviewed: 2026-12-23
 - Review again by: 2027-01-23
-- Known findings: 12 low, 0 moderate, 0 high, 0 critical
+- Known findings: 0 low, 0 moderate, 0 high, 0 critical
 - Scope: production dependencies only (`npm audit --omit=dev`)
 
-The low-risk findings are transitive dependencies in the CosmosKit, Keplr, and
-secp256k1 wallet stack. npm currently offers either no direct fix or changes
-that would replace current wallet packages with incompatible versions. Do not
-run `npm audit fix --force` without a wallet regression plan.
+The allowlists are empty. Do not run `npm audit fix --force` or downgrade
+wallet providers. Validate both networks before changing the adapter.
 
 React Router was upgraded to 7.18.2, which removed the previously reviewed
 high-severity React Server Components advisory from the production dependency

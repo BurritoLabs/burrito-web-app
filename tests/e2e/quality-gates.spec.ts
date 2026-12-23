@@ -216,16 +216,15 @@ test("market cards keep a loaded local fallback under remote asset logos", async
   await page.goto("/market")
   await expect(page.getByRole("heading", { name: "Market" })).toBeVisible()
   const fallbacks = page.locator('main article img[alt=""]')
-  await expect(fallbacks.first()).toBeVisible()
-  const fallbackState = await fallbacks.evaluateAll((images) =>
-    images.map((image) => ({
-      loaded: image instanceof HTMLImageElement && image.naturalWidth > 0,
-      src: image.getAttribute("src") ?? ""
-    }))
-  )
-  expect(fallbackState.length).toBeGreaterThan(0)
-  expect(fallbackState.every((image) => image.src.startsWith("/system/"))).toBe(true)
-  expect(fallbackState.every((image) => image.loaded)).toBe(true)
+  // The refreshed pool list can replace the initial cards between two DOM reads.
+  // Check a non-empty, visible and fully loaded set in the same render.
+  await expect.poll(() => fallbacks.evaluateAll(images => ({
+    visible: images.length > 0 && images[0].getBoundingClientRect().width > 0 &&
+      images[0].getBoundingClientRect().height > 0 &&
+      getComputedStyle(images[0]).visibility === "visible",
+    local: images.every(image => image.getAttribute("src")?.startsWith("/system/")),
+    loaded: images.every(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0)
+  }))).toEqual({ visible: true, local: true, loaded: true })
 })
 
 test("mobile wallet runtime stays deferred until the connect flow begins", async ({

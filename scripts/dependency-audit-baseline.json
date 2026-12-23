@@ -1,23 +1,8 @@
 {
   "reviewedAt": "2026-12-23",
   "reviewBy": "2027-01-23",
-  "maxLow": 12,
-  "reviewedLowAdvisories": {
-    "elliptic": ["https://github.com/advisories/GHSA-848j-6mx2-7j84"]
-  },
+  "maxLow": 0,
+  "reviewedLowAdvisories": {},
   "allowedElevatedAdvisories": [],
-  "allowedLowPackages": [
-    "@chain-registry/keplr",
-    "@cosmos-kit/core",
-    "@cosmos-kit/keplr-extension",
-    "@cosmos-kit/keplr-mobile",
-    "@cosmos-kit/react-lite",
-    "@cosmos-kit/walletconnect",
-    "@keplr-wallet/common",
-    "@keplr-wallet/cosmos",
-    "@keplr-wallet/crypto",
-    "bip32",
-    "elliptic",
-    "tiny-secp256k1"
-  ]
+  "allowedLowPackages": []
 }

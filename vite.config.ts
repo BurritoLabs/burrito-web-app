@@ -57,7 +57,6 @@ export default defineConfig({
           if (hasPackage(id, "lightweight-charts")) return "chart"
           if (hasPackage(id, "@tanstack/react-query")) return "query"
           if (hasPackage(id, "cosmjs-types")) return "cosmos-proto"
-          if (hasPackage(id, "@keplr-wallet/proto-types")) return "keplr-proto"
           if (hasPackage(id, "@terra-money")) return "terra-tools"
           if (hasPackage(id, "protobufjs") || hasPackage(id, "long")) {
             return "protobuf"

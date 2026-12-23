@@ -18,7 +18,7 @@
     "test:e2e": "playwright test",
     "test:e2e:production": "playwright test --config playwright.production.config.ts",
     "check:audit": "node scripts/check-dependency-audit.mjs",
-    "check:audit:all": "npm audit --include=dev --audit-level=moderate",
+    "check:audit:all": "npm audit --include=dev --audit-level=low",
     "check:market-assets": "node scripts/check-market-asset-identities.mjs",
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "check:wallet-specs": "node scripts/verify-wallet-specs.mjs",
@@ -28,6 +28,7 @@
     "upgrade:launchpad": "node scripts/upgrade-launchpad-contracts.mjs"
   },
   "dependencies": {
+    "@chain-registry/keplr": "file:vendor/keplr-registry",
     "@burritolabs/ui": "github:BurritoLabs/burrito-design-system#39e3914427310ab1c8412620b58b8512550cc165",
     "@cosmjs/amino": "^0.36.2",
     "@cosmjs/cosmwasm-stargate": "^0.36.2",
@@ -55,6 +56,7 @@
     "util": "0.12.5"
   },
   "devDependencies": {
+    "@keplr-wallet/proto-types": "0.12.28",
     "@axe-core/playwright": "^4.11.0",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.62.1",
