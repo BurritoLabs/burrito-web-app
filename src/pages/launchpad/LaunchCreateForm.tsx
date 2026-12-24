@@ -140,7 +140,7 @@ const LaunchCreateForm = ({
             />
           </label>
           <label className={`${styles.field} ${styles.fullField}`}>
-            <span>Logo URL</span>
+            <span>Logo URL (optional)</span>
             <input
               value={draft.logoUrl}
               onChange={onDraftFieldChange("logoUrl")}
@@ -149,7 +149,10 @@ const LaunchCreateForm = ({
           </label>
         </div>
         <div className={styles.noticeBox}>
-          Fixed supply CW20. Decimals are fixed to 6 on {chain.name}.
+          Fixed-supply CW20 with 6 decimal places on {chain.name}.{" "}
+          {chainKey === "lunc"
+            ? "The Terra Classic token contract does not expose the logo. Other wallets may need a separate token listing."
+            : "A logo in this preview does not guarantee a listing in other wallets."}
         </div>
       </div>
     ) : null}
