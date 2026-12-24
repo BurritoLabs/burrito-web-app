@@ -41,7 +41,8 @@ import {
   trimFractionByNonZeroDigits
 } from "../../app/utils/numberDisplay"
 import { calculatePoolLiquidityUsd } from "../../app/market/liquidity"
-import { formatVolumeWithUnit, indexedPoolVolume, poolVolumeUsd } from "../../app/market/pairChart"
+import { useVolumeClock } from "./useVolumeClock"
+import { indexedVolumeMetric, poolVolumeUsd } from "../../app/market/pairChart"
 import { deriveUsdPriceGraphFromPools } from "../../app/market/priceGraph"
 import { guardChainRelativeValuation } from "../../app/market/valuationGuard"
 import { calculatePairPriceChange } from "../../app/market/priceChange"
@@ -586,33 +587,22 @@ const Market = () => {
 
   // Price each indexed amount once, not for every comparison in both lists.
   // Missing USD rates never put unrelated token quantities on the same scale.
-  const [volumeTick, setVolumeTick] = useState(0)
-  useEffect(() => {
-    if (sortMetric !== "volume") return
-    const timer = window.setInterval(() => setVolumeTick(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [sortMetric])
+  const now = useVolumeClock(sortMetric === "volume", poolsUpdatedAt)
   const volumeMetrics = useMemo(() => {
     const results = new Map<string, { usd?: number; indexedLabel?: string }>()
     if (sortMetric !== "volume") return results
-    const now = Math.max(volumeTick, poolsUpdatedAt)
     for (const card of cards) {
       const { priceBase: base, priceQuote: quote } = card
-      const indexed = indexedPoolVolume(card.observedVolume, timeframe, base.key, quote.key, now)
+      const indexed = indexedVolumeMetric(card.observedVolume, timeframe, base, quote, getAssetUsdPrice, now)
       if (indexed) {
-        const asset = indexed.unit === "base" ? base : quote
-        const usd = getAssetUsdPrice(asset)
-        const value = usd !== undefined && usd > 0 && Number.isFinite(indexed.value * usd)
-          ? indexed.value * usd : undefined
-        results.set(card.id, { usd: value, indexedLabel: value === undefined
-          ? formatVolumeWithUnit(indexed.value, asset.symbol) : formatUsdCompact(value) })
+        results.set(card.id, indexed)
       } else if (card.volumes?.[timeframe]) {
         results.set(card.id, { usd: poolVolumeUsd(card.volumes[timeframe], base.key, quote.key,
           getAssetUsdPrice(base), getAssetUsdPrice(quote)) })
       }
     }
     return results
-  }, [cards, getAssetUsdPrice, sortMetric, timeframe, volumeTick, poolsUpdatedAt])
+  }, [cards, getAssetUsdPrice, sortMetric, timeframe, now])
 
   const filteredCards = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -1070,7 +1060,6 @@ const Market = () => {
                           aria-selected={active}
                           className={`${styles.sortOption} ${active ? styles.sortOptionActive : ""}`}
                           onClick={() => {
-                            if (option.value === "volume") setVolumeTick(Date.now())
                             setSortMetric(option.value)
                             setVisibleCount(PAGE_SIZE)
                             setSortMenuOpen(false)
@@ -1214,7 +1203,7 @@ const Market = () => {
                 const secondaryMetric =
                   sortMetric === "volume"
                     ? {
-                        label: volume?.indexedLabel ? `${timeframe} Observed vol` : `${timeframe} Vol`,
+                        label: volume?.indexedLabel ? `${timeframe} Observed vol` : `${timeframe} Est. vol`,
                         value: volume?.usd
                       }
                     : {
@@ -1289,7 +1278,7 @@ const Market = () => {
                       <div className={styles.content}>
                         <div className={styles.leftMetrics}>
                           <div className={styles.metricLine}>
-                            <span>Mkt Cap</span>
+                            <span>{card.priceBase.isLunc || card.priceBase.isUstc ? "Mkt Cap" : "Est. FDV"}</span>
                             <strong>{formatUsdCompact(marketCapUsd)}</strong>
                           </div>
                           <div className={styles.metricLine}>

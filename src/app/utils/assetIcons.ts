@@ -22,6 +22,9 @@ const BLOCKED_ICON_HOSTS = new Set([
   "app.astroport.fi",
   "app.kinetic.money",
   "whitelist.anchorprotocol.com",
+  "dragonsb.finance",
+  "home.prismprotocol.app",
+  "mega338lope.com",
   "pryzm.zone"
 ])
 
@@ -111,7 +114,7 @@ export const sanitizeAssetIconUrl = (value?: string) => {
   const trimmed = value?.trim()
   if (!trimmed) return undefined
   if (trimmed.length > 2_048 && !trimmed.startsWith("data:image/")) return undefined
-  if (trimmed.startsWith("/")) return trimmed
+  if (trimmed.startsWith("/")) return trimmed[1] === "/" || trimmed[1] === "\\" ? undefined : trimmed
   if (trimmed.startsWith("data:image/")) return trimmed
   if (!/^https?:\/\//i.test(trimmed)) return undefined
 

@@ -136,6 +136,7 @@ type TxEvent = {
 }
 
 type TxResponse = {
+  code?: number | string
   txhash?: string
   timestamp?: string
   events?: TxEvent[]
@@ -160,6 +161,8 @@ type LocalCandle = {
 
 type LocalPairCandlePayload = {
   generatedAt?: string
+  chainId?: string
+  pair?: string
   candles?: Partial<Record<"1h" | "24h" | "7d", Record<string, LocalCandle[]>>>
 }
 
@@ -241,6 +244,9 @@ const PAIR_TX_LCD_TIMEOUT_MS = 3_500
 const BINODES_PAIR_TRADES_TIMEOUT_MS = 1_800
 const BINODES_PAIR_TRADES_FAILURE_COOLDOWN_MS = 5 * 60 * 1000
 const MARKET_HISTORY_BUDGET_MS = 12_000
+// Leave time for the secondary index and bundled read even after a slow
+// shared response (4s). Per-endpoint timeouts alone can exhaust the budget.
+const CANDLE_LCD_SCAN_MS = 4_500
 const localPairCandlesCache = new Map<
   string,
   { at: number; payload: LocalPairCandlePayload | null }
@@ -310,6 +316,16 @@ const normalizeLocalCandle = (raw: LocalCandle): PairCandle | null => {
 
   return { bucketStart, open, high, low, close, volumeQuote,
     ...(typeof raw.volumeQuote === "number" ? {} : { volumeKnown: false }) }
+}
+
+// Offset pagination can repeat a transaction across pages while blocks arrive.
+// Deduplicate the envelope, never its individual swap events.
+const takeSwapTransaction = (response: TxResponse, seen: Set<string>) => {
+  if (response.code !== undefined && response.code !== 0 && response.code !== "0") return false
+  const hash = response.txhash?.toLowerCase()
+  if (!hash || seen.has(hash)) return false
+  seen.add(hash)
+  return true
 }
 
 const parseSwapTicksFromTxResponse = ({
@@ -1194,7 +1210,9 @@ const fetchPairCandlesFromLocal = async ({
 }) => {
   if (chainId !== "columbus-5") return null
   const payload = await loadLocalPairCandlesFile(pairAddress, signal)
-  if (!payload?.candles) return null
+  if (!payload?.candles ||
+    (payload.chainId !== undefined && payload.chainId !== chainId) ||
+    (payload.pair !== undefined && payload.pair.toLowerCase() !== pairAddress.toLowerCase())) return null
 
   const normalizedLeft = normalizeAssetKey(leftAssetKey)
   const normalizedRight = normalizeAssetKey(rightAssetKey)
@@ -1694,7 +1712,7 @@ const fetchPairCandlesWithinBudget = async ({
   const lookbackStartForFallback = Date.now() - bucketMs * lookbackBuckets
   let historyReadSucceeded = false
 
-  const fetchFromTx = async (effectiveLookbackBuckets: number) => {
+  const fetchFromTx = async (effectiveLookbackBuckets: number, scanSignal: AbortSignal) => {
     const now = Date.now()
     const lookbackStart = now - bucketMs * effectiveLookbackBuckets
     const normalizedLeftKey = normalizeAssetKey(leftAssetKey)
@@ -1702,7 +1720,9 @@ const fetchPairCandlesWithinBudget = async ({
 
     for (const txQuery of getPairTxQueryVariants(pairAddress)) {
       throwIfRequestAborted(signal)
+      if (scanSignal.aborted) break
       const ticks: SwapTick[] = []
+      const seen = new Set<string>()
       let stop = false
 
       for (let page = 1; page <= maxPages && !stop; page += 1) {
@@ -1718,7 +1738,7 @@ const fetchPairCandlesWithinBudget = async ({
         let data: TxListResponse
         try {
           const { fetchMarketTxPage } = await import("./marketTxPage")
-          const response = await fetchMarketTxPage<TxListResponse>(chain.chainId, url, PAIR_TX_LCD_TIMEOUT_MS, signal)
+          const response = await fetchMarketTxPage<TxListResponse>(chain.chainId, url, PAIR_TX_LCD_TIMEOUT_MS, scanSignal)
           if (!response.ok || !response.data) break
           data = response.data
           if (!Array.isArray(data.tx_responses)) break
@@ -1738,6 +1758,7 @@ const fetchPairCandlesWithinBudget = async ({
             break
           }
 
+          if (!takeSwapTransaction(response, seen)) continue
           ticks.push(
             ...parseSwapTicksFromTxResponse({
               response,
@@ -1777,6 +1798,8 @@ const fetchPairCandlesWithinBudget = async ({
         pairAddress,
         leftAssetKey,
         rightAssetKey,
+        leftDecimals,
+        rightDecimals,
         bucketMs,
         maxCandles,
         signal
@@ -1794,75 +1817,76 @@ const fetchPairCandlesWithinBudget = async ({
 
   // Sparse observed bars are valid. Do not rescan the same history merely to
   // reach a cosmetic bar count or fetch older bars that the window will discard.
+  const scan = new AbortController()
+  const stopScan = () => scan.abort()
+  throwIfRequestAborted(signal)
+  signal.addEventListener("abort", stopScan, { once: true })
+  const timer = globalThis.setTimeout(stopScan, CANDLE_LCD_SCAN_MS)
+  let direct: PairCandle[]
+  try {
+    direct = await fetchFromTx(lookbackBuckets, scan.signal)
+  } finally {
+    globalThis.clearTimeout(timer)
+    signal.removeEventListener("abort", stopScan)
+  }
+  throwIfRequestAborted(signal)
   const txCandles = selectObservedCandles({
-    candles: await fetchFromTx(lookbackBuckets),
+    candles: direct,
     bucketMs,
     lookbackBuckets,
     maxCandles
   })
-  const txCandlesValid = candlesMatchExpectedPrice(txCandles, expectedPrice)
-  if (txCandlesValid && txCandles.length > 0) {
-    return selectObservedCandles({
-      candles: txCandles,
-      bucketMs,
-      lookbackBuckets,
-      maxCandles
-    })
-  }
+  if (candlesMatchExpectedPrice(txCandles, expectedPrice)) return txCandles
 
   // The alternate indexer may cover events the LCD omitted, but calling the
   // public trades loader here would crawl the identical LCD pages a second time.
-  try {
-    const tradeWindowLimit = Math.max(maxCandles * 8, 320)
-    const tradesForCandles = chain.chainId === "columbus-5"
-      ? await withRequestDeadline((requestSignal) => fetchPairTradesFromBinodes({
+  // Start the independent packaged read together with it. One bad source
+  // must not block the other, or win on bar count with out-of-window data.
+  const [alternate, packaged] = await Promise.allSettled([
+    chain.chainId === "columbus-5"
+      ? withRequestDeadline((requestSignal) => fetchPairTradesFromBinodes({
           pairAddress,
           leftKey: normalizeAssetKey(leftAssetKey),
           rightKey: normalizeAssetKey(rightAssetKey),
           leftDecimals,
           rightDecimals,
-          targetCount: tradeWindowLimit,
+          targetCount: Math.max(maxCandles * 8, 320),
           signal: requestSignal
         }), { signal, timeoutMs: BINODES_PAIR_TRADES_TIMEOUT_MS })
-      : []
-    if (chain.chainId === "columbus-5") historyReadSucceeded = true
-    const tradeCandles = buildCandlesFromTrades({
-      trades: tradesForCandles,
-      bucketMs,
-      lookbackStart: lookbackStartForFallback,
-      maxCandles
-    })
-    if (candlesMatchExpectedPrice(tradeCandles, expectedPrice) && tradeCandles.length > 0) {
-      candidates.push(tradeCandles)
-    }
-  } catch {
-    throwIfRequestAborted(signal)
-    // Keep chart resilient even if trade-derived fallback fails.
+      : null,
+    includeLocalFallback && timeframe
+      ? fetchPairCandlesFromLocal({
+          chainId: chain.chainId, pairAddress, timeframe, leftAssetKey, rightAssetKey,
+          maxCandles, minLatestBucketStart: Date.now() - bucketMs * lookbackBuckets, signal
+        })
+      : null
+  ])
+  throwIfRequestAborted(signal)
+  const consider = (series: PairCandle[]) => {
+    const observed = selectObservedCandles({ candles: series, bucketMs, lookbackBuckets, maxCandles })
+    if (candlesMatchExpectedPrice(observed, expectedPrice)) candidates.push(observed)
   }
-
-  // Optional fallback to static precomputed candles when on-chain tx data is sparse.
-  if (includeLocalFallback && timeframe) {
-    const localCandles = await fetchPairCandlesFromLocal({
-      chainId: chain.chainId,
-      pairAddress,
-      timeframe,
-      leftAssetKey,
-      rightAssetKey,
-      maxCandles,
-      minLatestBucketStart: Date.now() - bucketMs * (lookbackBuckets + 1),
-      signal
-    })
-    if (localCandles?.length && candlesMatchExpectedPrice(localCandles, expectedPrice)) {
-      candidates.push(localCandles)
-    }
+  if (alternate.status === "fulfilled" && alternate.value) {
+    historyReadSucceeded = true
+    consider(buildCandlesFromTrades({
+      trades: alternate.value, bucketMs, lookbackStart: lookbackStartForFallback, maxCandles
+    }))
   }
+  if (packaged.status === "fulfilled" && packaged.value) consider(packaged.value)
 
   if (!candidates.length) {
+    if (scan.signal.aborted) {
+      throw new DOMException("Candle history deadline exceeded", "TimeoutError")
+    }
     if (!historyReadSucceeded) throw new Error("Candle history sources are unavailable")
     return []
   }
 
+  // More historical points must not outweigh a newer observed trade. Keep
+  // each source intact; mixing overlapping series would double-count volume.
+  const newest = Math.max(...candidates.map(rows => rows[rows.length - 1].bucketStart))
   const rankedCandidates = candidates
+    .filter(rows => rows[rows.length - 1].bucketStart === newest)
     .map((candles) => ({
       candles,
       quality: evaluateCandleQuality({
@@ -1873,10 +1897,7 @@ const fetchPairCandlesWithinBudget = async ({
     }))
     .sort((a, b) => {
       if (b.quality.score !== a.quality.score) return b.quality.score - a.quality.score
-      if (b.candles.length !== a.candles.length) return b.candles.length - a.candles.length
-      const bLatest = b.candles[b.candles.length - 1]?.bucketStart ?? 0
-      const aLatest = a.candles[a.candles.length - 1]?.bucketStart ?? 0
-      return bLatest - aLatest
+      return b.candles.length - a.candles.length
     })
 
   const acceptable = rankedCandidates.filter((candidate) => candidate.quality.isAcceptable)
@@ -2103,6 +2124,7 @@ const fetchPairTradesWithinBudget = async ({
   for (const txQuery of getPairTxQueryVariants(pairAddress)) {
     throwIfRequestAborted(signal)
     const trades: PairTrade[] = []
+    const seen = new Set<string>()
     let reachedEnd = false
 
     for (let page = 1; page <= maxPages; page += 1) {
@@ -2135,6 +2157,7 @@ const fetchPairTradesWithinBudget = async ({
       }
 
       for (const response of responses) {
+        if (!takeSwapTransaction(response, seen)) continue
         trades.push(
           ...parseSwapTradesFromTxResponse({
             response,

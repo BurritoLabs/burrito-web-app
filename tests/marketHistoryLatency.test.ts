@@ -27,6 +27,99 @@ afterEach(() => {
 })
 
 describe("bounded market history", () => {
+  it("returns observed swaps from the secondary index when the LCD body never arrives", async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchSharedPairCandles).mockResolvedValueOnce([])
+    const now = Math.floor(Date.now() / 60_000) * 60_000
+    const controller = new AbortController()
+    const stalled: AbortSignal[] = []
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL, init?: RequestInit) => {
+      if (String(url).includes("/cosmos/tx/")) {
+        stalled.push(init!.signal!)
+        return { ok: true, status: 200, json: () => new Promise(() => {}) } as Response
+      }
+      return Response.json({ data: [{ pair_addr: pair, tx_hash: "FAST",
+        timestamp_utc: new Date(now).toISOString(), offer_denom: "uluna",
+        ask_denom: "uusd", offer_amt_raw: "1000000", ask_amt_raw: "2000000" }] })
+    }))
+    let result: unknown
+    void fetchPairCandles({ ...options, signal: controller.signal }).then(value => { result = value }, reason => { result = reason })
+    await vi.dynamicImportSettled()
+    await vi.advanceTimersByTimeAsync(5_500)
+    controller.abort()
+    expect(result).toEqual([expect.objectContaining({ bucketStart: now, close: 2, volumeQuote: 2 })])
+    expect(stalled.length).toBeGreaterThan(0)
+    expect(stalled.every(signal => signal.aborted)).toBe(true)
+  })
+
+  it("excludes failed and duplicated transactions from candles and trade history without dropping multihop events", async () => {
+    vi.mocked(fetchSharedPairCandles).mockResolvedValueOnce([])
+    const now = Math.floor(Date.now() / 60_000) * 60_000
+    const good = swap(now, "GOOD")
+    good.events.push(...good.events)
+    const failed = { ...swap(now, "FAILED"), code: 5 }
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ tx_responses: [failed, good, good], data: [] })))
+    expect(await fetchPairCandles(options)).toEqual([expect.objectContaining({ volumeQuote: 4 })])
+    expect((await fetchPairTrades(options)).trades.map(t => t.txhash)).toEqual(["GOOD", "GOOD"])
+  })
+
+  it("rejects a packaged series from a different pool even when both assets match", async () => {
+    vi.mocked(fetchSharedPairCandles).mockResolvedValueOnce([])
+    const now = Math.floor(Date.now() / 60_000) * 60_000
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => Response.json(
+      String(url).startsWith("/market/candles/") ? { pair: "terra1other", chainId: "columbus-5",
+        candles: { "1h": { "uluna|uusd": [
+          { bucketStart: now, open: 2, high: 2, low: 2, close: 2, volumeQuote: 77 }
+        ] } } } : { tx_responses: [], data: [] }
+    )))
+    expect(await fetchPairCandles({ ...options, pairAddress: "terra1package", includeLocalFallback: true })).toEqual([])
+  })
+
+  it("does not queue packaged data behind a stalled alternate index", async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchSharedPairCandles).mockResolvedValueOnce([])
+    const now = Math.floor(Date.now() / 60_000) * 60_000
+    const fixture = "terra1parallel"
+    const reads: string[] = []
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
+      if (String(url).includes("/cosmos/tx/")) return Response.json({ tx_responses: [] })
+      if (String(url).startsWith("/market/candles/")) {
+        reads.push("packaged")
+        return Response.json({ chainId: "columbus-5", pair: fixture, candles: { "1h": { "uluna|uusd": [
+          { bucketStart: now, open: 3, high: 3, low: 3, close: 3, volumeQuote: 17 }
+        ] } } })
+      }
+      reads.push("alternate")
+      return new Promise<Response>(() => {})
+    }))
+    const result = fetchPairCandles({ ...options, pairAddress: fixture, includeLocalFallback: true })
+    await vi.dynamicImportSettled()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(reads.sort()).toEqual(["alternate", "packaged"])
+    await vi.advanceTimersByTimeAsync(1800)
+    expect(await result).toEqual([expect.objectContaining({ close: 3, volumeQuote: 17 })])
+  })
+
+  it("never hides newer observed swaps behind denser but older packaged bars", async () => {
+    vi.mocked(fetchSharedPairCandles).mockResolvedValueOnce([])
+    const now = Math.floor(Date.now() / 60_000) * 60_000
+    const fixture = "terra1freshness"
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
+      if (String(url).includes("/cosmos/tx/")) return Response.json({ tx_responses: [] })
+      if (String(url).startsWith("/market/candles/")) {
+        const bars = Array.from({ length: 12 }, (_, i) => ({
+          bucketStart: now - (i + 1) * 60_000, open: 3, high: 4, low: 2, close: 2 + i % 2, volumeQuote: 17
+        }))
+        return Response.json({ chainId: "columbus-5", pair: fixture, candles: { "1h": { "uluna|uusd": bars } } })
+      }
+      return Response.json({ data: [{ pair_addr: fixture, tx_hash: "LIVE",
+        timestamp_utc: new Date(now).toISOString(), offer_denom: "uluna",
+        ask_denom: "uusd", offer_amt_raw: "1000000", ask_amt_raw: "2000000" }] })
+    }))
+    const result = await fetchPairCandles({ ...options, pairAddress: fixture, includeLocalFallback: true })
+    expect(result.at(-1)).toMatchObject({ bucketStart: now, close: 2, volumeQuote: 2 })
+  })
+
   it("does not report an empty history when every source failed", async () => {
     vi.mocked(fetchSharedPairCandles).mockResolvedValueOnce([])
     vi.stubGlobal("fetch", vi.fn(async () => new Response("unavailable", { status: 503 })))

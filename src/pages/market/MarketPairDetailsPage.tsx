@@ -53,6 +53,7 @@ import {
 } from "../../app/utils/assetIdentity"
 import { splitDexLabel } from "../../app/utils/dexDisplay"
 import { getAssetProvenanceLabel } from "../../app/utils/assetProvenance"
+import { useVolumeClock } from "./useVolumeClock"
 import { formatUsdCompact } from "../../app/utils/numberDisplay"
 import {
   MIN_CANDLES_FOR_CHART,
@@ -60,6 +61,7 @@ import {
   TIMEFRAME_LOOKBACK_BUCKETS,
   chartPriceMinMove,
   chartTimeSlots,
+  indexedVolumeMetric,
   formatCandleVolume,
   formatVolumeWithUnit,
   observedVolume,
@@ -370,13 +372,13 @@ const MarketPairDetails = () => {
   const { catalog, pairs, snapshot } = useMarketDirectory()
   // A deep link needs one verified directory entry, not a balance read from
   // every pool. The index still supplies the USD price graph when available.
-  const { data: pools = [], isLoading: isPoolsLoading, isPlaceholderData } = useQuery({
+  const { data: pools = [], dataUpdatedAt: poolsUpdatedAt, isLoading: isPoolsLoading, isPlaceholderData } = useQuery({
     queryKey: ["market", chain.chainId, "indexed-pools"],
     queryFn: fetchIndexedPools,
     placeholderData: snapshot?.pools,
     enabled: chainKey === "lunc",
     staleTime: 30_000,
-    refetchInterval: 4 * 60_000
+    refetchInterval: 60_000
   })
 
   const selectedPool = useMemo(() => {
@@ -385,6 +387,7 @@ const MarketPairDetails = () => {
     return pools.find((pool) => `${pool.dexId}:${pool.pair}`.toLowerCase() === lowerPairId)
   }, [decodedPairId, pools])
 
+  const volumeTime = useVolumeClock(Boolean(selectedPool?.observedVolume), poolsUpdatedAt)
   const selectedPairForLivePool = useMemo(() => {
     if (!selectedPool) return pairs.find(pair =>
       `${pair.dexId}:${pair.pair}`.toLowerCase() === decodedPairId.toLowerCase())
@@ -419,6 +422,7 @@ const MarketPairDetails = () => {
       liveSelectedPool && selectedPool
         ? {
             ...liveSelectedPool,
+            observedVolume: liveSelectedPool.observedVolume ?? selectedPool.observedVolume,
             volumes: liveSelectedPool.volumes ?? selectedPool.volumes
           }
         : liveSelectedPool ?? selectedPool,
@@ -856,8 +860,11 @@ const MarketPairDetails = () => {
       ...marketHistoryPrecisionKey(hasPairPrecision, detail?.left.decimals, detail?.right.decimals),
       timeframe
     ],
-    queryFn: ({ signal }) =>
-      fetchPairCandles({
+    queryFn: async ({ signal }) => {
+      // A speculative mount can be retired in the same turn. Let its
+      // cancellation reach fetchPairCandles before opening a network request.
+      await Promise.resolve()
+      return fetchPairCandles({
         pairAddress: detail!.pool.pair,
         leftAssetKey: detail!.left.key,
         rightAssetKey: detail!.right.key,
@@ -871,7 +878,8 @@ const MarketPairDetails = () => {
         minCandles: MIN_CANDLES_FOR_CHART[timeframe],
         includeLocalFallback: true,
         signal
-      }),
+      })
+    },
     enabled: Boolean(detail?.pool.pair && hasPairPrecision && detailPriceValue),
     // Each attempt already has endpoint fallback and a total deadline. Do not
     // hide a failure behind another full scan before showing the Retry action.
@@ -1338,9 +1346,14 @@ const MarketPairDetails = () => {
   const { dexName, dexVersion } = splitDexLabel(detail.pool.dexLabel)
   const timeframeValue = chartStats?.change ?? detail.changes[timeframe]
   const timeframeVolumeUsd = detail.volumesUsd[timeframe]
-  const observedLabel = observed?.total !== undefined && timeframeVolumeUsd === undefined
-    ? formatVolumeWithUnit(observed.total, observed.unit === "base" ? baseSymbol : quoteSymbol)
-    : undefined
+  const indexed = indexedVolumeMetric(
+    detail.pool.observedVolume, timeframe, detail.left, detail.right, getAssetUsdPrice, volumeTime
+  )
+  const observedLabel = indexed?.indexedLabel ?? (
+    observed?.total !== undefined && timeframeVolumeUsd === undefined
+      ? formatVolumeWithUnit(observed.total, observed.unit === "base" ? baseSymbol : quoteSymbol)
+      : undefined
+  )
   const timeframeTradersCount = tradersByTimeframe[timeframe]
   const chartPairLabel = `${detail.left.symbol}/${detail.right.symbol}`
   const candleTimeLabel = activeCandle ? formatChartTime(activeCandle.bucketStart, timeframe) : chartPairLabel
@@ -1458,11 +1471,11 @@ const MarketPairDetails = () => {
         <dl className={styles.heroMeta} aria-label="Market statistics" tabIndex={0}>
           {[
             ["Liquidity", detail.liquidityUsd !== undefined ? formatUsdCompact(detail.liquidityUsd) : "--"],
-            [observedLabel ? `${timeframe} Observed vol` : `${timeframe} Volume`,
+            [observedLabel ? `${timeframe} Observed vol` : `${timeframe} Est. vol`,
               observedLabel ?? formatUsdCompact(timeframeVolumeUsd)],
             [`${timeframe} Traders`, timeframeTradersCount ?? "--"],
             ["Market cap", formatUsdCompact(detailMarketCapUsd)],
-            ["FDV", formatUsdCompact(detailFdvUsd)]
+            ["Est. FDV", formatUsdCompact(detailFdvUsd)]
           ].map(([label, value]) => (
             <div className={styles.heroMetaItem} key={label}>
               <dt>{label}</dt>

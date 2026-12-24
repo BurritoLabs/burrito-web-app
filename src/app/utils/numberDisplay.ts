@@ -42,7 +42,7 @@ export const trimFractionByNonZeroDigits = (
 }
 
 export const formatUsdCompact = (value: number | undefined) => {
-  if (value === undefined || value === null || Number.isNaN(value)) return "--"
+  if (value === undefined || value === null || !Number.isFinite(value)) return "--"
   const abs = Math.abs(value)
   const sign = value < 0 ? "-" : ""
 
@@ -53,14 +53,17 @@ export const formatUsdCompact = (value: number | undefined) => {
     { threshold: 1_000, suffix: "k" }
   ]
 
-  for (const unit of units) {
+  for (const [index, unit] of units.entries()) {
     if (abs >= unit.threshold) {
       const scaled = abs / unit.threshold
+      // Rounding a value just below the next unit must not show "$1,000k".
+      if (index > 0 && scaled >= 999.5) return `${sign}$1${units[index - 1].suffix}`
       const decimals = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2
       return `${sign}$${formatNumber(scaled, decimals)}${unit.suffix}`
     }
   }
 
+  if (abs >= 999.995) return `${sign}$1k`
   const decimals = abs >= 1 ? 2 : 4
   return `${sign}$${formatNumber(abs, decimals)}`
 }

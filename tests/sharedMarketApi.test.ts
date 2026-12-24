@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe("shared market candle API", () => {
   it("requests the newest limited window then orders it chronologically for the chart", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      status: "ok", base: "uluna", quote: "uusd",
+      status: "ok", chain: "columbus-5", pair: "terra1latest-window", interval: "30m", base: "uluna", quote: "uusd",
       candles: [
         { time: 1_700_001_800, open: 2, high: 4, low: 1, close: 3, volume: 8 },
         { time: 1_700_000_000, open: 1, high: 3, low: 0.5, close: 2, volume: 4 }
@@ -31,6 +31,8 @@ describe("shared market candle API", () => {
     expect(candles[1].close).toBe(3)
   })
   it.each([{ chain: "phoenix-1" }, { pair: "terra1other" }, { interval: "2h" },
+    { chain: undefined }, { pair: undefined }, { interval: undefined },
+    { baseDecimals: 8 }, { quoteDecimals: 9 }, { base: "uusd", quote: "uluna", quoteDecimals: 0 },
     { baseDecimalsVerified: false }, { quoteDecimalsVerified: false }])(
     "does not render a mismatched or unverified response: %j", async (overrides) => {
       vi.stubGlobal("fetch", vi.fn(async () => Response.json({
@@ -40,7 +42,7 @@ describe("shared market candle API", () => {
       })))
       expect(await fetchSharedPairCandles({
         chainId: "columbus-5", pairAddress: "terra1test", leftAssetKey: "uluna", rightAssetKey: "uusd",
-        bucketMs: 1_800_000, maxCandles: 48
+        bucketMs: 1_800_000, maxCandles: 48, leftDecimals: 6, rightDecimals: 6
       })).toEqual([])
     }
   )

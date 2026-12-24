@@ -1,3 +1,4 @@
+import { formatUsdCompact } from "../utils/numberDisplay"
 import type { Time } from "lightweight-charts"
 import type { PairCandle, MarketPoolSnapshot } from "../data/market"
 import {
@@ -38,6 +39,22 @@ export const indexedPoolVolume = (
     now - snapshot.asOf > 120_000 || now - snapshot.asOf < -5_000) return
   if (snapshot.base === base && snapshot.quote === quote) return { value, unit: "quote" }
   if (snapshot.base === quote && snapshot.quote === base) return { value, unit: "base" }
+}
+
+// Use the same time window and price the same side of a pair in list and detail.
+// A fresh observation with no USD rate is still useful in its original units.
+export const indexedVolumeMetric = <T extends { key: string; symbol: string }>(
+  snapshot: MarketPoolSnapshot["observedVolume"], tf: Timeframe, base: T, quote: T,
+  getPrice: (asset: T) => number | undefined, now: number
+) => {
+  const indexed = indexedPoolVolume(snapshot, tf, base.key, quote.key, now)
+  if (!indexed) return
+  const asset = indexed.unit === "base" ? base : quote
+  const price = getPrice(asset)
+  const usd = price !== undefined && price > 0 && Number.isFinite(indexed.value * price)
+    ? indexed.value * price : undefined
+  return { usd, indexedLabel: usd === undefined
+    ? formatVolumeWithUnit(indexed.value, asset.symbol) : formatUsdCompact(usd) }
 }
 
 export const formatCandleVolume = (candle?: VolumeFields) => {

@@ -15,6 +15,8 @@ type SharedCandleResponse = {
   chain?: string
   pair?: string
   interval?: string
+  baseDecimals?: number
+  quoteDecimals?: number
   baseDecimalsVerified?: boolean
   quoteDecimalsVerified?: boolean
   base?: string
@@ -94,11 +96,15 @@ export const sharedIntervalForBucketMs = (bucketMs: number) => {
 export const normalizeSharedCandles = ({
   payload,
   leftAssetKey,
-  rightAssetKey
+  rightAssetKey,
+  leftDecimals,
+  rightDecimals
 }: {
   payload: SharedCandleResponse
   leftAssetKey: string
   rightAssetKey: string
+  leftDecimals?: number
+  rightDecimals?: number
 }): SharedPairCandle[] => {
   if (!Array.isArray(payload.candles) || payload.status === "unavailable" ||
     payload.baseDecimalsVerified === false || payload.quoteDecimalsVerified === false) return []
@@ -108,7 +114,11 @@ export const normalizeSharedCandles = ({
   const quote = normalizeAssetId(payload.quote ?? "")
   const direct = base === left && quote === right
   const reverse = base === right && quote === left
-  if (!direct && !reverse) return []
+  if (!left || !right || left === right || (!direct && !reverse)) return []
+  const baseDecimals = direct ? leftDecimals : rightDecimals
+  const quoteDecimals = direct ? rightDecimals : leftDecimals
+  if ((baseDecimals !== undefined && payload.baseDecimals !== undefined && payload.baseDecimals !== baseDecimals) ||
+    (quoteDecimals !== undefined && payload.quoteDecimals !== undefined && payload.quoteDecimals !== quoteDecimals)) return []
 
   return payload.candles
     .map((candle): SharedPairCandle | null => {
@@ -162,6 +172,8 @@ export const fetchSharedPairCandles = async ({
   pairAddress,
   leftAssetKey,
   rightAssetKey,
+  leftDecimals,
+  rightDecimals,
   bucketMs,
   maxCandles,
   signal
@@ -170,6 +182,8 @@ export const fetchSharedPairCandles = async ({
   pairAddress: string
   leftAssetKey: string
   rightAssetKey: string
+  leftDecimals?: number
+  rightDecimals?: number
   bucketMs: number
   maxCandles: number
   signal?: AbortSignal
@@ -198,18 +212,17 @@ export const fetchSharedPairCandles = async ({
       })
       if (!response.ok) return null
       return await response.json() as SharedCandleResponse
-    }, { signal, timeoutMs: 8_000 })
+    }, { signal, timeoutMs: 4_000 })
     throwIfRequestAborted(signal)
-    if (!payload || (payload.chain !== undefined && payload.chain !== normalizedChainId) ||
-      (payload.pair !== undefined && payload.pair.toLowerCase() !== pairAddress.toLowerCase()) ||
-      (payload.interval !== undefined && payload.interval !== interval)) return []
+    if (!payload || payload.chain !== normalizedChainId ||
+      payload.pair?.toLowerCase() !== pairAddress.toLowerCase() || payload.interval !== interval) return []
     if (payload.status === "unavailable") {
       if (payload.limitations?.includes("candles_not_indexed")) {
         void requestSharedPairActivation(normalizedChainId, pairAddress)
       }
       return []
     }
-    return normalizeSharedCandles({ payload, leftAssetKey, rightAssetKey })
+    return normalizeSharedCandles({ payload, leftAssetKey, rightAssetKey, leftDecimals, rightDecimals })
   } catch {
     throwIfRequestAborted(signal)
     return []

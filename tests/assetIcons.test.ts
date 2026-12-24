@@ -9,6 +9,14 @@ import {
 describe("asset icon fallbacks", () => {
   afterEach(() => setActiveAppChainKey("lunc"))
 
+  it.each([
+    "https://home.prismprotocol.app/prism.png",
+    "https://dragonsb.finance/img/image2/SB.png",
+    "//home.prismprotocol.app/cluna.png"
+  ])("uses a local fallback for a retired logo host: %s", icon => {
+    expect(buildCw20IconCandidates(icon, "OLD")[0]).toBe("/system/cw20.svg")
+  })
+
   it("uses the CW20 system icon when a CW20 has no published logo", () => {
     const candidates = buildCw20IconCandidates(undefined, "JURIS")
 

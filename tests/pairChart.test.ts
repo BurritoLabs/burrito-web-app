@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { formatUsdCompact } from "../src/app/utils/numberDisplay"
 import {
   chartPriceMinMove,
   formatAxisPrice,
@@ -7,6 +8,16 @@ import {
   formatSpotPriceTicks
 } from "../src/app/market/pairChart"
 import { chartTimeSlots, formatCandleVolume, indexedPoolVolume, observedVolume, poolVolumeUsd } from "../src/app/market/pairChart"
+
+describe("compact market values", () => {
+  it("promotes rounded amounts to the next unit without overstating smaller values", () => {
+    expect(formatUsdCompact(999_499)).toBe("$999k")
+    expect(formatUsdCompact(999_500)).toBe("$1m")
+    expect(formatUsdCompact(999_999_999)).toBe("$1b")
+    expect(formatUsdCompact(-999.999)).toBe("-$1k")
+    expect(formatUsdCompact(Infinity)).toBe("--")
+  })
+})
 
 describe("observed pair volume", () => {
   it("requires matching assets and recent indexed volume, including the reversed direction", () => {
