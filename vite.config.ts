@@ -46,6 +46,7 @@ export default defineConfig({
   build: {
     manifest: true,
     minify: "terser",
+    terserOptions: { compress: { passes: 2 } },
     rollupOptions: {
       output: {
         manualChunks(id) {
