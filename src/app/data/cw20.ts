@@ -50,7 +50,7 @@ const loadCachePayload = (key: string, ttl = CACHE_TTL) => {
   if (!cached) return undefined
   try {
     const parsed = JSON.parse(cached) as { ts: number; data: Record<string, string> }
-    if (!Number.isFinite(parsed?.ts) || Date.now() - parsed.ts > ttl ||
+    if (!Number.isFinite(parsed?.ts) || parsed.ts > Date.now() || Date.now() - parsed.ts > ttl ||
       !parsed.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) return undefined
     return parsed
   } catch {
@@ -103,7 +103,7 @@ const loadSingleBalanceCache = (
     const parsed = JSON.parse(cached) as SingleBalanceCache
     if (
       !isCw20Balance(parsed.balance) ||
-      !Number.isFinite(parsed.ts) ||
+      !Number.isFinite(parsed.ts) || parsed.ts > Date.now() ||
       Date.now() - parsed.ts > CACHE_TTL
     ) {
       return undefined
@@ -151,7 +151,7 @@ export const loadActiveBalanceContracts = (
     if (!cached) return []
     const parsed = JSON.parse(cached) as { ts: number; contracts: string[] }
     if (
-      typeof parsed.ts !== "number" ||
+      !Number.isFinite(parsed.ts) || parsed.ts > Date.now() ||
       !Array.isArray(parsed.contracts) ||
       Date.now() - parsed.ts > ACTIVE_BALANCE_CACHE_TTL
     ) {
@@ -271,7 +271,7 @@ const mapCw20BalanceResults = (
     balance
   }))
 
-const fetchCw20BalanceResult = async (
+const queryCw20Balance = async (
   address: string,
   contract: string,
   lcd: string
@@ -313,6 +313,10 @@ const fetchCw20BalanceResult = async (
   return undefined
 }
 
+const fetchCw20BalanceResult = (address: string, contract: string, scope: Cw20ChainScope) =>
+  withInFlightAssetRequest(scope.chainId, JSON.stringify(["cw20-balance", scope.lcd, address, contract]),
+    () => queryCw20Balance(address, contract, scope.lcd))
+
 export const fetchCw20Balances = async (
   address: string,
   whitelist: Record<string, Cw20Token>,
@@ -322,10 +326,8 @@ export const fetchCw20Balances = async (
   const normalizedAddress = normalizeAddress(address)
   if (!normalizedAddress) return []
 
-  const effectiveWhitelist = includeActiveCw20Contracts(
-    whitelist,
-    loadActiveBalanceContracts(normalizedAddress, scope.chainId)
-  )
+  const active = new Set(loadActiveBalanceContracts(normalizedAddress, scope.chainId))
+  const effectiveWhitelist = includeActiveCw20Contracts(whitelist, [...active])
 
   const forceContracts = new Set(
     (options.forceContracts ?? [])
@@ -339,13 +341,12 @@ export const fetchCw20Balances = async (
   )
   const invalidKey = `cw20invalid:${scope.chainId}`
   const cached = getCachedCw20Balances(normalizedAddress, effectiveWhitelist, scope)
-  const invalidCached = loadCache(invalidKey) as Record<string, string> | undefined
-  const invalidContracts: Record<string, boolean> = {}
-
-  if (invalidCached) {
-    Object.keys(invalidCached).forEach((key) => {
-      invalidContracts[key] = true
-    })
+  // Expire negative results per contract: opening another account or a
+  // different list must not indefinitely renew an earlier node's 404.
+  const invalidContracts: Record<string, string> = {}
+  for (const [key, stamp] of Object.entries(loadCache(invalidKey) ?? {})) {
+    const age = Date.now() - Number(stamp)
+    if (age >= 0 && age < CACHE_TTL) invalidContracts[key] = stamp
   }
 
   const results: Record<string, string> = Object.fromEntries(
@@ -354,7 +355,7 @@ export const fetchCw20Balances = async (
   const freshResults: Record<string, string> = {}
   const entries = Object.entries(effectiveWhitelist).filter(([contract]) => {
     const normalized = contract.toLowerCase()
-    if (forceContracts.has(normalized)) return true
+    if (forceContracts.has(normalized) || active.has(normalized)) return true
     if (invalidContracts[normalized]) return false
     return true
   })
@@ -370,14 +371,17 @@ export const fetchCw20Balances = async (
       const result = await fetchCw20BalanceResult(
         normalizedAddress,
         contract,
-        scope.lcd
+        scope
       )
       if (!result) continue
-      if (result.invalid && !forceContracts.has(contract)) {
-        invalidContracts[contract] = true
-      } else if (!result.invalid) {
-        delete invalidContracts[contract]
+      if (result.invalid) {
+        // A stale endpoint may not know a recently deployed contract. This
+        // is not a real zero and must not erase prior holdings or renew them.
+        if (active.has(contract) || forceContracts.has(contract) || BigInt(results[contract] ?? "0") > 0n) continue
+        invalidContracts[contract] = String(Date.now())
+        continue
       }
+      delete invalidContracts[contract]
       results[contract] = result.balance
       freshResults[contract] = result.balance
     }
@@ -393,7 +397,7 @@ export const fetchCw20Balances = async (
   if (Object.keys(freshResults).length === Object.keys(effectiveWhitelist).length) {
     saveCache(cacheKey, freshResults)
   }
-  saveCache(invalidKey, Object.fromEntries(Object.keys(invalidContracts).map((k) => [k, "1"])))
+  saveCache(invalidKey, invalidContracts)
   Object.entries(freshResults).forEach(([contract, balance]) => {
     saveSingleBalanceCache(normalizedAddress, contract, balance, scope.chainId)
   })
@@ -455,9 +459,9 @@ export const fetchCw20Balance = async (
   const result = await fetchCw20BalanceResult(
     normalizedAddress,
     normalizedContract,
-    scope.lcd
+    scope
   )
-  if (!result) {
+  if (!result || result.invalid) {
     throw new Error(`Failed to fetch CW20 balance for ${normalizedContract}`)
   }
   saveSingleBalanceCache(
@@ -497,7 +501,9 @@ export const useCw20Balances = (
       forceSignature
     ],
     queryFn: () => fetchCw20Balances(address ?? "", whitelist ?? {}, options, scope),
-    enabled: Boolean(address && whitelist && Object.keys(whitelist).length),
+    enabled: Boolean(address && whitelist && (
+      Object.keys(whitelist).length || loadActiveBalanceContracts(address, scope.chainId).length
+    )),
     initialData: cachedBalances?.data,
     initialDataUpdatedAt: cachedBalances?.updatedAt,
     staleTime: forceSignature ? 30_000 : 2 * 60_000,

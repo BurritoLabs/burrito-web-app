@@ -6,6 +6,7 @@ import { join } from "node:path"
 // Entirely synthetic, read-only acceptance fixtures. No real wallet or RPC is used.
 const ADDRESS = "terra1amdttz2937a3dytmxmkany53pp6ma6dy4vsllv"
 const CONTRACT = "terra1dut9t6cglr2ns2gherm7dtwk3u05xtz0gqan8a7j0ehtkqkdefws7g20e4"
+const DISCOVERED = "terra1ctvrh09s3q2tgxm88vt6zexle8wcf22qwhxe5qa2wchc9e2ynw3qhvksyl"
 const IBC_HASH = "A".repeat(64)
 const IBC_DENOM = `ibc/${IBC_HASH}`
 const pageErrors = new WeakMap<Page, string[]>()
@@ -120,7 +121,9 @@ async function installSyntheticNetwork(page: Page, baseURL: string, malformedTax
         })),
         tx_responses: historyCases.map((_, index) => ({
           txhash: String(index + 1).repeat(64), height: String(100 + index), code: 0,
-          timestamp: "2026-11-06T12:00:00Z", logs: [], events: []
+          timestamp: "2026-11-06T12:00:00Z", logs: [], events: index ? [] : [{
+            type: "wasm", attributes: [{ key: "_contract_address", value: DISCOVERED }]
+          }]
         })),
         pagination: { total: String(historyCases.length) }, total: String(historyCases.length)
       })
@@ -128,6 +131,8 @@ async function installSyntheticNetwork(page: Page, baseURL: string, malformedTax
     if (path.includes("/cosmwasm/wasm/v1/contract/") && path.includes("/smart/")) {
       const contract = path.split("/contract/")[1].split("/")[0]
       const query = JSON.parse(Buffer.from(path.split("/smart/")[1], "base64").toString())
+      if (contract === DISCOVERED && "token_info" in query) return json({ data: { name: "From history", symbol: "FOUND", decimals: 8 } })
+      if (contract === DISCOVERED && "balance" in query) return json({ data: { balance: "123000000" } })
       if ("balance" in query) return json({ data: { balance: contract === CONTRACT ? "3000000" : "0" } })
       if (contract === CONTRACT && "token_info" in query) {
         return json({ data: { name: "Synthetic ticker collision", symbol: "LUNC", decimals: 6 } })
@@ -245,6 +250,21 @@ test("history messages and fees share verified precision and raw unknown units",
       has: page.getByText("Fee", { exact: true })
     }).locator('[class*="detailValue_"]')).toHaveText(fee)
   }
+  await expectReadOnly(page, forbidden)
+})
+
+test("wallet discovers an unlisted CW20 from already loaded history and verifies its actual balance", async ({ page, baseURL }) => {
+  const forbidden = await installSyntheticNetwork(page, baseURL!)
+  const metadata = page.waitForResponse(r => r.url().includes(DISCOVERED + "/smart/" + btoa(JSON.stringify({ token_info: {} }))))
+  await connectFixture(page, "/history")
+  await metadata
+  const wallet = page.getByRole("link", { name: "Wallet", exact: true }).first()
+  if (!await wallet.isVisible()) await page.getByRole("button", { name: "Open menu", exact: true }).click()
+  await wallet.click()
+  const row = page.locator('main div[class*="assetRow_"]').filter({
+    has: page.locator('div[class*="assetName_"] > span').filter({ hasText: /^FOUND$/ })
+  })
+  await expect(row.locator('[class*="assetAmount_"]')).toHaveText("1.23")
   await expectReadOnly(page, forbidden)
 })
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from "react"
 import { priceRefreshOptions } from "../data/prices"
-import { useQuery } from "@tanstack/react-query"
+import { skipToken, useQuery } from "@tanstack/react-query"
 import { CLASSIC_DENOMS } from "../chain"
 import { useAppChain } from "../appChainContext"
 import {
@@ -22,6 +22,7 @@ import {
   isLaunchRegistryConfigured
 } from "../launchpad/registry"
 import {
+  type Cw20Token,
   useCw20Whitelist,
   useResolvedCw20Whitelist,
   useResolvedNativeWhitelist,
@@ -280,12 +281,17 @@ export const useWalletAssets = (accountAddress?: string) => {
   })
   const { data: launchpadCw20Whitelist = {} } =
     useResolvedCw20Whitelist(launchpadCw20Contracts)
+  const { data: historyTokens } = useQuery<Record<string, Cw20Token>>({
+    queryKey: ["history-cw20", chain.chainId, accountAddress],
+    queryFn: skipToken
+  })
   const cw20BalanceWhitelist = useMemo(
     () => ({
       ...cw20WhitelistBase,
-      ...launchpadCw20Whitelist
+      ...(launchpadCw20Contracts.length ? launchpadCw20Whitelist : {}),
+      ...historyTokens
     }),
-    [cw20WhitelistBase, launchpadCw20Whitelist]
+    [cw20WhitelistBase, launchpadCw20Contracts.length, launchpadCw20Whitelist, historyTokens]
   )
   const nativeDenoms = useMemo(
     () =>
@@ -323,10 +329,12 @@ export const useWalletAssets = (accountAddress?: string) => {
     useResolvedCw20Whitelist(resolvedCw20Contracts)
   const cw20Balances = useMemo(
     () =>
-      cw20BalancesBase.map((token) => ({
-        ...token,
-        ...(cw20Whitelist[token.address.toLowerCase()] ?? {})
-      })),
+      cw20BalancesBase.map((token) => {
+        const asset = { ...token, ...cw20Whitelist[token.address.toLowerCase()] }
+        // Registry labels may render immediately. Only the selected chain's
+        // token_info result can establish the unit used for values and sends.
+        return { ...asset, decimals: asset.decimalsVerified ? readAssetDecimals(asset.decimals) : undefined }
+      }),
     [cw20BalancesBase, cw20Whitelist]
   )
 
@@ -929,7 +937,7 @@ export const useWalletAssets = (accountAddress?: string) => {
           change: marketStyleChangeByAsset.get(`cw20:${token.address.toLowerCase()}`)?.change,
           value,
           chainCount: 1,
-          whitelisted: true,
+          whitelisted: Boolean(cw20WhitelistBase[token.address] || launchpadCw20Contracts.includes(token.address)),
           isBuyable: false,
           provenanceLabel: token.provenanceLabel,
           originChainId: token.originChainId,
@@ -966,6 +974,8 @@ export const useWalletAssets = (accountAddress?: string) => {
     chain.name,
     chainKey,
     cw20Balances,
+    cw20WhitelistBase,
+    launchpadCw20Contracts,
     fxRates?.MNT,
     fxRates?.TWD,
     getBalance,

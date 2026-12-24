@@ -12,7 +12,7 @@ const fixture = vi.hoisted(() => ({
   balances: [] as Array<{ denom: string; amount: string }>,
   native: {} as Record<string, { symbol: string; decimals?: number }>,
   ibc: {} as Record<string, { symbol: string; decimals?: number; base_denom: string }>,
-  cw20: [] as Array<{ address: string; symbol: string; balance: string; decimals?: number }>,
+  cw20: [] as Array<{ address: string; symbol: string; balance: string; decimals?: number; decimalsVerified?: boolean }>,
   swaps: [] as Array<{ denom: string; swaprate: string }>,
   dexMetas: [] as Array<{ key: string; decimals: number }>,
   ustcUsd: 0.5 as number | undefined,
@@ -22,7 +22,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("../src/app/appChainContext", () => ({ useAppChain: () => ({
   chainKey: "lunc", chain: { chainId: "fixture", displayDenom: "LUNC", name: "Terra Classic" }
 }) }))
-vi.mock("@tanstack/react-query", () => ({ useQuery: ({ queryKey }: { queryKey: string[] }) => {
+vi.mock("@tanstack/react-query", () => ({ skipToken: Symbol("skip"), useQuery: ({ queryKey }: { queryKey: string[] }) => {
   const data = queryKey[0] === "prices" ? { lunc: { usd: 0.1 }, ustc: { usd: fixture.ustcUsd } }
     : queryKey[0] === "fx-rates" ? { MNT: 2, TWD: 3 }
     : queryKey[0] === "swaprates" ? fixture.swaps
@@ -64,7 +64,7 @@ describe("production wallet financial accuracy", () => {
     fixture.balances = [{ denom: "utest", amount }, { denom: "ibc/ABC", amount }]
     fixture.native.utest = { symbol: "TEST", decimals }
     fixture.ibc.ABC = { symbol: "IBC", decimals, base_denom: "utest" }
-    fixture.cw20 = [{ address: "terra1cw", symbol: "CW", decimals, balance: amount }]
+    fixture.cw20 = [{ address: "terra1cw", symbol: "CW", decimals, decimalsVerified: true, balance: amount }]
     fixture.swaps = [{ denom: "utest", swaprate: "2" }, { denom: "ibc/ABC", swaprate: "2" }]
     fixture.dex.terra1cw = { quoteDenom: "uusd", priceInQuote: 4 }
     fixture.dex.utest = { quoteDenom: "uusd", priceInQuote: 4 }
@@ -94,11 +94,22 @@ describe("production wallet financial accuracy", () => {
   })
 
   it.each(["LUNC", "USTC"])("does not value a CW20 named %s as a native asset", symbol => {
-    fixture.cw20 = [{ address: "terra1impostor", symbol, balance: "200000000", decimals: 8 }]
+    fixture.cw20 = [{ address: "terra1impostor", symbol, balance: "200000000", decimals: 8, decimalsVerified: true }]
     const row = rows().find(asset => asset.denom === "terra1impostor")!
     expect(row.value).toBeUndefined(); expect(row.price).toBeUndefined()
     fixture.dex.terra1impostor = { quoteDenom: "uusd", priceInQuote: 4 }
     expect(rows().find(asset => asset.denom === "terra1impostor")).toMatchObject({ value: 4, price: 2 })
+  })
+
+  it("does not let a directory suggestion set a CW20 transfer amount or price", () => {
+    fixture.cw20 = [{ address: "terra1pending", symbol: "PENDING", balance: "100000000", decimals: 6 }]
+    fixture.dex.terra1pending = { quoteDenom: "uusd", priceInQuote: 4 }
+    const pending = rows().find(asset => asset.denom === "terra1pending")!
+    expect(pending.amount).toBe("100000000")
+    expect(pending.decimals).toBeUndefined()
+    expect(pending.value).toBeUndefined()
+    expect(toMicroAmount("1", pending.decimals)).toBe(0n)
+    expect(fixture.dexMetas.some(item => item.key === pending.denom)).toBe(false)
   })
 
   it("scales FX fallback with actual precision", () => {

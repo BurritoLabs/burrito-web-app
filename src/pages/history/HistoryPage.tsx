@@ -1,5 +1,5 @@
-import { useMemo, type ReactNode } from "react"
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { useEffect, useMemo, type ReactNode } from "react"
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
 import PageShell from "../PageShell"
 import styles from "../History.module.css"
 import { useWallet } from "../../app/wallet/WalletContext"
@@ -10,6 +10,7 @@ import {
 } from "../../app/data/classic"
 import type { CoinBalance, TxItem, ValidatorItem } from "../../app/data/classic"
 import {
+  type Cw20Token,
   useCw20Contracts,
   useResolvedCw20Whitelist,
   useResolvedNativeWhitelist,
@@ -488,6 +489,19 @@ const History = () => {
   )
 
   const { data: cw20Whitelist = {} } = useResolvedCw20Whitelist(relevantCw20Contracts)
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    if (!account?.address || !relevantCw20Contracts.length) return
+    // Only store contracts verified by token_info for this account's loaded
+    // pages. No balance is inferred from an event or shared between chains.
+    const verified = Object.fromEntries(relevantCw20Contracts.flatMap(contract => {
+      const token = cw20Whitelist[contract]
+      return token?.decimalsVerified && token.token === contract ? [[contract, token]] : []
+    })) as Record<string, Cw20Token>
+    if (Object.keys(verified).length) {
+      queryClient.setQueryData(["history-cw20", chain.chainId, account.address], verified)
+    }
+  }, [account?.address, chain.chainId, cw20Whitelist, queryClient, relevantCw20Contracts])
   const { data: cw20Contracts = {} } = useCw20Contracts()
   const nativeDenoms = useMemo(() => collectHistoryNativeDenoms(txs), [txs])
   const ibcDenoms = useMemo(() => nativeDenoms.filter(denom => denom.startsWith("ibc/")), [nativeDenoms])
@@ -578,7 +592,7 @@ const History = () => {
     Object.entries(cw20Whitelist ?? {}).forEach(([address, token]) => {
       map.set(address, {
         symbol: token?.symbol ?? token?.name ?? token?.protocol,
-        decimals: readAssetDecimals(token?.decimals)
+        decimals: token?.decimalsVerified ? readAssetDecimals(token.decimals) : undefined
       })
     })
     Object.entries(ibcWhitelist ?? {}).forEach(([denom, token]) => {

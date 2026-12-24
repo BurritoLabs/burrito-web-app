@@ -34,9 +34,27 @@ test("Swap only resolves selected contracts and does not guess missing units", a
   await page.getByPlaceholder("0.00").fill("1")
   await expect(page.getByText(/Token units not verified/)).toBeVisible()
   expect([...checked]).toEqual([])
-  await swap("cw20:" + contract)
-  await expect.poll(() => [...checked]).toEqual([contract])
-  await expect(page.getByRole("button", { name: "Max", exact: true })).toBeEnabled()
+  const release = Promise.withResolvers<void>()
+  const lateMetadata = page.waitForResponse(response =>
+    response.url().endsWith("/finder/account-assets") && response.ok()
+  )
+  let waiting = false
+  await page.route("**/finder/account-assets", async route => {
+    waiting = true
+    await release.promise
+    await route.fulfill({ json: { cw20: [{ contract, status: "ok", metadata: { symbol: "EIGHT", decimals: 6 } }] } })
+  })
+  try {
+    await swap("cw20:" + contract)
+    await expect.poll(() => waiting).toBe(true)
+    await expect.poll(() => [...checked]).toEqual([contract])
+    await expect(page.getByRole("button", { name: "Max", exact: true })).toBeEnabled()
+  } finally {
+    release.resolve()
+  }
+  await (await lateMetadata).finished()
+  await page.getByPlaceholder("0.00").fill("0.00000001")
+  await expect(page.getByPlaceholder("0.00")).toHaveAttribute("aria-invalid", "false")
   await expect(page.getByText(/Token units not verified/)).toHaveCount(0)
   expect([...traced]).toEqual([hash])
   expect([...bank]).toEqual([])

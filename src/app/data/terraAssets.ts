@@ -382,7 +382,9 @@ const getCachedCw20TokenInfo = (contract: string, chainId: string) => {
   const cached = cache[key]
   if (!cached) return undefined
   if (cached.verified !== true) return undefined
-  if (Date.now() - cached.ts > CW20_TOKEN_INFO_CACHE_TTL) {
+  const age = Date.now() - cached.ts
+  if (!Number.isFinite(age) || age < 0 || age > CW20_TOKEN_INFO_CACHE_TTL ||
+    readAssetDecimals(cached.token?.decimals) === undefined) {
     const next = { ...cache }
     delete next[key]
     writeCw20TokenInfoCache(next)
@@ -524,7 +526,7 @@ const mergeCw20TokenMetadata = ({
     decimals:
       (Number.isFinite(onChain?.decimals)
         ? onChain?.decimals
-        : (localOverride?.decimals ?? fallback?.decimals ?? 6)),
+        : (localOverride?.decimals ?? fallback?.decimals)),
     decimalsVerified: readAssetDecimals(onChain?.decimals) !== undefined
   }
 }
@@ -983,14 +985,14 @@ export const fetchCw20Whitelist = async (scope = getAssetChainScope()) => {
     const fallbackSymbol = `CW20-${address.slice(6, 12).toUpperCase()}`
     const symbol = resolveSafeDisplaySymbol(token.symbol, fallbackSymbol)
 
-    const parsedDecimals = Number(token.decimals)
+    const parsedDecimals = readAssetDecimals(token.decimals)
     acc[address] = {
       token: address,
       symbol,
       name: resolveSafeDisplayName(token.name, symbol),
       protocol: token.protocol?.trim() || undefined,
       icon: sanitizeAssetIconUrl(token.icon),
-      decimals: Number.isFinite(parsedDecimals) ? parsedDecimals : 6
+      decimals: parsedDecimals
     }
     return acc
   }, {})
@@ -1196,7 +1198,7 @@ export const useResolvedCw20Whitelist = (
               name: token?.name ?? contract?.name,
               protocol: token?.protocol ?? contract?.protocol,
               icon: token?.icon ?? contract?.icon,
-              decimals: token?.decimals ?? 6
+              decimals: token?.decimals
             },
             chainKey: scope.chainKey
           })
@@ -1225,22 +1227,34 @@ export const useResolvedCw20Whitelist = (
   )
 
   // Swap can browse the full directory without querying every contract on page load.
-  const verificationTargets = useMemo(() => verifyContracts
-    ? normalized.filter(contract => verifyContracts.includes(contract))
-    : normalized, [normalized, verifyContracts])
+  const verificationTargets = useMemo(() => {
+    if (!verifyContracts) return normalized
+    const selected = new Set(verifyContracts)
+    return normalized.filter(contract => selected.has(contract))
+  }, [normalized, verifyContracts])
+  // Finder contributes names and icons; it is not a prerequisite for verifying
+  // units. A partial RPC response must not count as verified for an entire day.
   const resolvedQuery = useQuery({
-    queryKey: ["terra-assets", "cw20-verified", scope.chainId, verificationTargets.join(","), skipMarketing],
+    queryKey: ["terra-assets", "cw20-verified", scope.chainId, scope.lcd, verificationTargets.join(","), skipMarketing],
     queryFn: () =>
-      fetchCw20TokenInfos(verificationTargets, verificationBase, scope, { skipFinder: true, skipMarketing }),
-    enabled: verificationTargets.length > 0 && finderQuery.isFetched,
-    staleTime: 24 * 60 * 60 * 1000
+      fetchCw20TokenInfos(verificationTargets, base, scope, { skipFinder: true, skipMarketing }),
+    enabled: verificationTargets.length > 0,
+    staleTime: query => verificationTargets.some(contract => !query.state.data?.[contract]?.decimalsVerified)
+      ? 15_000 : 24 * 60 * 60 * 1000
   })
 
   const resolvedData = useMemo(() => {
-    const combined = {
-      ...base,
-      ...(finderQuery.data ?? {}),
-      ...(resolvedQuery.data ?? {})
+    const combined = { ...verificationBase }
+    for (const [contract, chainToken] of Object.entries(resolvedQuery.data ?? {})) {
+      const fallback = verificationBase[contract]
+      combined[contract] = mergeCw20TokenMetadata({
+        contract, fallback, chainKey: scope.chainKey,
+        onChain: {
+          ...chainToken,
+          decimals: chainToken.decimalsVerified ? chainToken.decimals : undefined,
+          icon: chainToken.icon === "/system/cw20.svg" ? undefined : chainToken.icon
+        }
+      })
     }
 
     if (!normalized.length) return combined
@@ -1250,7 +1264,7 @@ export const useResolvedCw20Whitelist = (
         .map((contract) => [contract, combined[contract]])
         .filter((entry): entry is [string, Cw20Token] => Boolean(entry[1]))
     )
-  }, [base, finderQuery.data, normalized, resolvedQuery.data])
+  }, [verificationBase, scope.chainKey, normalized, resolvedQuery.data])
 
   return {
     ...tokenQuery,

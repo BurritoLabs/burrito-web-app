@@ -33,6 +33,27 @@ afterEach(() => {
 })
 
 describe("CW20 balance integrity", () => {
+  it("coalesces overlapping balance reads by chain, LCD, owner and contract", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ data: { balance: "9" } }))
+    const [, amount, other] = await Promise.all([
+      fetchCw20Balances(ACCOUNT, { [FIRST]: whitelist[FIRST] }, {}, SCOPE),
+      fetchCw20Balance(ACCOUNT, FIRST, SCOPE),
+      fetchCw20Balance(ACCOUNT, FIRST, { ...SCOPE, chainId: "other" })
+    ])
+    expect([amount, other]).toEqual(["9", "9"])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("an unrecognized contract response cannot overwrite a known positive balance or block a retry", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { balance: "42" } }))
+    await fetchCw20Balance(ACCOUNT, FIRST, SCOPE)
+    fetchMock.mockResolvedValueOnce(new Response("no such contract", { status: 404 }))
+    await expect(fetchCw20Balance(ACCOUNT, FIRST, SCOPE)).rejects.toThrow()
+    expect(getCachedCw20Balances(ACCOUNT, {}, SCOPE)?.data[0].balance).toBe("42")
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { balance: "43" } }))
+    expect((await fetchCw20Balances(ACCOUNT, {}, {}, SCOPE))[0].balance).toBe("43")
+  })
+
   it.each([undefined, null, 0, "-1", "1.5", "1e6", "340282366920938463463374607431768211456"])(
     "does not turn malformed balance %s into a real zero or cache it", async (balance) => {
       fetchMock.mockImplementation(async () => Response.json({ data: { balance } }))
