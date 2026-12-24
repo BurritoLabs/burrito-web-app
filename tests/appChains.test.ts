@@ -15,6 +15,14 @@ import {
 afterEach(() => setActiveAppChainKey("lunc"))
 
 describe("app chain runtime", () => {
+  it("keeps each browser authorization on the same network as its signing client", () => {
+    for (const key of ["lunc", "luna"] as const) {
+      setActiveAppChainKey(key)
+      expect(APP_CHAINS[key].chainId).toBe(APP_CHAINS[key].runtime.chain.chainId)
+      expect(APP_CHAINS[key].chainId).toBe(CLASSIC_CHAIN.chainId)
+    }
+  })
+
   it("defines Phoenix with the correct native denom and gas price", () => {
     expect(APP_CHAINS.luna.chainId).toBe("phoenix-1")
     expect(APP_CHAINS.luna.runtime.nativeDenom.coinDenom).toBe("LUNA")
