@@ -58,6 +58,10 @@
   }
 }
 
+.closed > :not(.close) {
+  visibility: hidden;
+}
+
 .closed {
   width: 0;
   max-width: 0;

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import styles from "./WalletPanel.module.css"
 import { useWallet } from "./WalletContext"
 import { CopyAddressButton, ReceiveAddressQr } from "./ReceiveAddressControls"
@@ -88,11 +88,20 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
   const gasPrice = chain.runtime.gasPriceStep.average
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const panelPath = useRef(pathname)
   const [isOpen, setIsOpen] = useState(() => {
     if (typeof window === "undefined") return false
     return readLocalStorageValue("burritoWalletOpen") === "true"
   })
   const [view, setView] = useState<WalletPanelView>("wallet")
+  useLayoutEffect(() => {
+    if (panelPath.current === pathname) return
+    panelPath.current = pathname
+    // On phones this is an overlay. Keep the mounted draft and pending requests,
+    // but don't cover the route the user just selected.
+    if (window.matchMedia("(max-width: 991.98px)").matches) setIsOpen(false)
+  }, [pathname])
   const [manageOpen, setManageOpen] = useState(false)
   const [manageSearch, setManageSearch] = useState("")
   const [hideNonWhitelisted, setHideNonWhitelisted] = useState(false)
@@ -1318,6 +1327,7 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
           className={styles.close}
           onClick={() => setIsOpen((open) => !open)}
           aria-label="Toggle wallet"
+          aria-expanded={isOpen}
           type="button"
         >
           {isOpen ? (

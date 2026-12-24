@@ -76,6 +76,13 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
   }, [open])
 
   useEffect(() => {
+    // A handoff can finish after the user has scrolled down the connector list.
+    if (open && (isConnecting || error) && modalRef.current) {
+      modalRef.current.scrollTop = 0
+    }
+  }, [open, isConnecting, error])
+
+  useEffect(() => {
     if (!open) return
     if (!connectors.some((connector) => connector.id === "keplr-mobile" && connector.available)) {
       return
@@ -100,9 +107,10 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
   // Use the wallet capability, not the viewport: a phone browser can
   // legitimately expose an extension, and a tablet can run the native app.
   const inApp = connectors.some(({ id, available }) => id === "burrito-native" && available)
-  const choices = inApp
+  const visible = inApp
     ? connectors.filter(({ available, type }) => type !== "extension" || available)
     : connectors
+  const choices = [...visible].sort((a, b) => Number(b.available) - Number(a.available))
 
   return createPortal(
     <div
@@ -177,6 +185,23 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
           </>
         ) : null}
 
+        {isConnecting && connectorId === "burrito-extension" ? (
+          <div className={styles.connectionHint} role="status">
+            Continue in Burrito Wallet. Finish or cancel the request there before
+            switching networks. Closing this panel does not cancel the request.
+          </div>
+        ) : null}
+        {isConnecting && connectorId === "keplr-mobile" ? (
+          <div className={styles.connectionHint} role="status">
+            Waiting for Keplr. Open Keplr to approve or decline the connection,
+            then return to {inApp ? "Burrito Wallet" : "this browser tab"}. Closing this panel does not cancel the request.
+            <button type="button" className={styles.actionButton} onClick={() => void disconnect()}>
+              {inApp ? "Stop waiting in Burrito Wallet" : "Stop waiting in this browser"}
+            </button>
+          </div>
+        ) : null}
+        {error ? <div className={styles.error} role="alert">{error}</div> : null}
+
         <div className={styles.list}>
           {choices.map((connector) => (
             <button
@@ -205,23 +230,6 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
             </button>
           ))}
         </div>
-
-        {isConnecting && connectorId === "burrito-extension" ? (
-          <div className={styles.connectionHint} role="status">
-            Continue in Burrito Wallet. Finish or cancel the request there before
-            switching networks. Closing this panel does not cancel the request.
-          </div>
-        ) : null}
-        {isConnecting && connectorId === "keplr-mobile" ? (
-          <div className={styles.connectionHint} role="status">
-            Waiting for Keplr. Open Keplr to approve or decline the connection,
-            then return to {inApp ? "Burrito Wallet" : "this browser tab"}. Closing this panel does not cancel the request.
-            <button type="button" className={styles.actionButton} onClick={() => void disconnect()}>
-              {inApp ? "Stop waiting in Burrito Wallet" : "Stop waiting in this browser"}
-            </button>
-          </div>
-        ) : null}
-        {error ? <div className={styles.error} role="alert">{error}</div> : null}
       </div>
     </div>,
     document.body

@@ -229,23 +229,24 @@
     background: var(--bui-color-surface-raised);
   }
 
-  .menuOpen {
-    height: 100vh;
-    height: 100svh;
-    overflow: hidden;
-    grid-template-rows: auto 1fr;
-    grid-template-areas:
-      "banner"
-      "sidebar";
+  /* Keep the document tall enough to retain its scroll position behind the menu. */
+  :global(html):has(.menuOpen) {
+    overflow-y: hidden;
   }
 
   .menuOpen .sidebar {
+    position: fixed;
+    grid-area: auto;
+    z-index: 510;
     display: grid;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .menuOpen .header,
   .menuOpen .main {
-    display: none;
+    visibility: hidden;
   }
 
   .globalGlow::before {

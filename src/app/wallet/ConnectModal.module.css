@@ -1,27 +1,48 @@
 .backdrop {
   position: fixed;
   inset: 0;
+  height: 100dvh;
   z-index: 1400;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(12px, env(safe-area-inset-top, 0px))
+    max(16px, env(safe-area-inset-right, 0px))
+    max(12px, env(safe-area-inset-bottom, 0px))
+    max(16px, env(safe-area-inset-left, 0px));
   background: var(--overlay-backdrop);
   backdrop-filter: blur(6px);
 }
 
+:global(html):has(.backdrop) {
+  overflow-y: hidden;
+}
+
 .modal {
   width: min(420px, 100%);
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 88px;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
   background: var(--card-bg);
   border: var(--border-width) solid var(--card-border);
   border-radius: var(--radius-lg);
-  padding: 20px;
+  padding: 0 20px 20px;
   box-shadow: var(--overlay-shadow);
   display: grid;
   gap: 16px;
 }
 
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card-bg);
+  padding: 16px 0 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -44,12 +65,15 @@
 }
 
 .connectionHint {
+  display: grid;
+  gap: 10px;
   font-size: var(--font-size-sm);
   line-height: 1.5;
   color: var(--bui-color-text-secondary);
 }
 
 .closeButton {
+  flex-shrink: 0;
   width: 32px;
   height: 32px;
   border-radius: 10px;
@@ -168,6 +192,11 @@
   cursor: pointer;
 }
 
+.connectionHint .actionButton {
+  min-height: 44px;
+  justify-self: start;
+}
+
 .list {
   display: grid;
   gap: 10px;
@@ -175,6 +204,8 @@
 
 .walletRow {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -209,6 +240,7 @@
 }
 
 .walletBadge {
+  margin-left: auto;
   font-size: var(--font-size-xxxs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -222,5 +254,30 @@
 .error {
   font-size: var(--font-size-small);
   color: var(--danger-text);
+}
+
+@media (max-width: 420px), (max-height: 480px) {
+  .modal {
+    padding: 0 14px 14px;
+    gap: 10px;
+  }
+
+  .header {
+    padding: 8px 0;
+  }
+
+  .closeButton {
+    width: 44px;
+    height: 44px;
+  }
+
+  .walletRow {
+    padding: 10px;
+    gap: 6px;
+  }
+
+  .connected {
+    flex-wrap: wrap;
+  }
 }
 

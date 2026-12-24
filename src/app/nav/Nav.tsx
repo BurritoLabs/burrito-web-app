@@ -11,7 +11,8 @@ type NavProps = {
 
 const Nav = ({ isOpen, onClose }: NavProps) => {
   const { pathname } = useLocation()
-  const handleNavigate = () => {
+  const handleNavigate = (path: string) => {
+    if (isOpen && path !== pathname) window.scrollTo(0, 0)
     if (onClose) onClose()
   }
 
@@ -26,7 +27,7 @@ const Nav = ({ isOpen, onClose }: NavProps) => {
           to="/"
           className={styles.brandLink}
           aria-label="Go to dashboard"
-          onClick={handleNavigate}
+          onClick={() => handleNavigate("/")}
         >
           <BrandLogo />
         </Link>
@@ -49,7 +50,7 @@ const Nav = ({ isOpen, onClose }: NavProps) => {
             key={path}
             to={path}
             end={path === "/"}
-            onClick={handleNavigate}
+            onClick={() => handleNavigate(path)}
             onFocus={() => void preload()}
             onPointerEnter={() => void preload()}
             className={({ isActive }) =>

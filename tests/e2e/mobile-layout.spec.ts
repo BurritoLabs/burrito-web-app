@@ -1,5 +1,53 @@
 import { expect, test } from "@playwright/test"
 
+test("a short landscape wallet picker keeps Close and the last option reachable", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto("/privacy")
+  await page.getByRole("button", { name: "Connect", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Connect wallet" })
+  await expect(dialog.getByRole("button", { name: /Keplr Mobile/ })).toBeVisible()
+  const close = dialog.getByRole("button", { name: "Close", exact: true })
+  for (const size of [{ width: 320, height: 568 }, { width: 667, height: 320 }]) {
+    await page.setViewportSize(size)
+    await expect(dialog).toBeInViewport({ ratio: 0.99, timeout: 2500 })
+    await expect(dialog.getByRole("button", { name: /Keplr Mobile/ })).toBeInViewport({ ratio: 1 })
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const last = dialog.getByRole("button").last()
+    await last.scrollIntoViewIfNeeded()
+    await expect(last).toBeInViewport({ ratio: 0.95 })
+    await expect(close).toBeInViewport({ ratio: 1 })
+  }
+  await close.click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test("dismissing mobile navigation keeps the reading position", async ({ page }) => {
+  await page.goto("/privacy")
+  await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, 420))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(420)
+  await page.getByRole("button", { name: "Open menu" }).click()
+  await page.getByRole("navigation").getByRole("button", { name: "Close" }).click()
+  await expect(page.getByRole("main")).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(420)
+})
+
+test("navigating from an open mobile wallet reveals the destination and keeps the handle", async ({ page }) => {
+  await page.goto("/privacy")
+  await page.getByRole("button", { name: "Open wallet", exact: true }).click()
+  const toggle = page.getByRole("button", { name: "Toggle wallet" })
+  await expect(toggle).toBeVisible()
+  await page.getByRole("button", { name: "Open menu" }).click()
+  await page.getByRole("navigation").getByRole("link", { name: "Swap", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Swap", exact: true })).toBeVisible()
+  await expect.poll(async () => toggle.evaluate(button =>
+    Math.abs(button.getBoundingClientRect().right - window.innerWidth)
+  ), { timeout: 2500 }).toBeLessThanOrEqual(1.25)
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
+})
+
 const getHeaderMetrics = async (page: import("@playwright/test").Page) =>
   page.getByRole("banner").evaluate((element) => {
     const rect = element.getBoundingClientRect()
@@ -128,7 +176,10 @@ test("mobile connection remains pending through the Keplr handoff and preserves 
   await page.goto("/")
   await page.getByRole("button", { name: "Connect", exact: true }).click()
   const connector = page.getByRole("button", { name: /Keplr Mobile/ })
+  await page.setViewportSize({ width: 667, height: 320 })
   await connector.click()
+  await expect(page.getByRole("button", { name: "Stop waiting in this browser" })).toBeInViewport()
+  await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole("status").filter({ hasText: "Waiting for Keplr" })).toBeVisible()
   await expect.poll(() => page.evaluate(() => Reflect.get(window, "__pairCount"))).toBe(1)
   // Leave the approval outstanding well past the former 90 ms premature unlock.
