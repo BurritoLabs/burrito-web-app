@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useContext, useEffect, useRef, useState } from "react"
+import { QueryClientContext } from "@tanstack/react-query"
 import { CHAIN_RUNTIME_CONFIG, type SupportedChainKey } from "../config/chainConfig"
 import type { TxState, WalletConnectorId } from "../wallet/WalletContext"
-import { isTxConfirmationUnknown } from "./broadcastOutcome"
+import { isTxConfirmationUnknown, TxNotStartedError } from "./broadcastOutcome"
 import { tryAcquireBrowserSubmissionLock } from "./browserSubmissionLock"
 import { classifyTxError, recordTxDiagnostic } from "./txDiagnostics"
 import {
@@ -10,6 +11,7 @@ import {
 } from "./receiptJournal"
 
 export function useTransactionReceipt(chainKey: SupportedChainKey, address?: string, connectorId?: WalletConnectorId) {
+  const queryClient = useContext(QueryClientContext)
   const [txState, setState] = useState<TxState>(() => {
     const pointer = readReceiptPointer()
     return pointer ? { status: "unconfirmed", ...pointer } : { status: "idle" }
@@ -117,6 +119,10 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
   const failTx = useCallback((error?: unknown) => {
     const prev = current.current
     if (prev.status !== "pending") return
+    if (error instanceof TxNotStartedError && !prev.hash) {
+      update({ status: "blocked", error: error.message })
+      return
+    }
     if (isTxConfirmationUnknown(error)) {
       const sameChain = !error.chainId || (prev.chainKey && CHAIN_RUNTIME_CONFIG[prev.chainKey].chain.chainId === error.chainId)
       update({ ...prev, status: "unconfirmed", hash: prev.hash ?? (sameChain ? normalizeTxHash(error.txHash) : undefined) })
@@ -148,10 +154,20 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
         now.chainKey !== prev.chainKey || now.startedAt !== prev.startedAt) return
       update({ ...now, hidden: false, status: receipt.code === 0 ? "success" : "error",
         error: receipt.code === 0 ? undefined : `The chain included this transaction, but execution failed (code ${receipt.code}).` })
+      // A recovered transfer bypasses the submitter's normal success handler.
+      // Refresh the original sender only; even failed execution can cost gas.
+      const sender = now.address ?? (pointer.chainKey === chainKey ? address : undefined)
+      if (queryClient && sender) {
+        const chainId = CHAIN_RUNTIME_CONFIG[pointer.chainKey].chain.chainId
+        void Promise.allSettled([
+          queryClient.invalidateQueries({ queryKey: ["wallet", chainId, "balances", sender] }),
+          queryClient.invalidateQueries({ queryKey: ["cw20-balances", chainId, sender] })
+        ])
+      }
     }).finally(() => { if (checking.current?.done === done) checking.current = undefined })
     checking.current = { key, done }
     return done
-  }, [update])
+  }, [address, chainKey, queryClient, update])
   useEffect(() => {
     if (txState.status !== "unconfirmed" || !txState.hash) return
     // The original timers may expire while Keplr is in the foreground or

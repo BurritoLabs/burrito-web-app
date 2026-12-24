@@ -1,3 +1,4 @@
+import { isTxConfirmationUnknown, TxNotStartedError } from "../tx/broadcastOutcome"
 import { amountInputError } from "../utils/transactionAmount"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -143,6 +144,7 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
   const [sendRecipient, setSendRecipient] = useState("")
   const [sendAmount, setSendAmount] = useState("")
   const [sendMemo, setSendMemo] = useState("")
+  const [feeReserve, setFeeReserve] = useState<{ scope: string; micro: bigint }>()
   const [sendError, setSendError] = useState<string>()
   const [sendSubmitting, setSendSubmitting] = useState(false)
   const [recentRecipients, setRecentRecipients] = useState(() => readRecipients(storageKey))
@@ -167,6 +169,7 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
 
   const resetSendForm = useCallback(() => {
     setSendRecipient("")
+    setFeeReserve(undefined)
     setSendAmount("")
     setSendMemo("")
     setSendError(undefined)
@@ -355,7 +358,10 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
     () => toMicroAmount(sendAmount, sendAsset.decimals),
     [sendAmount, sendAsset.decimals]
   )
-  const sendFeeMicro = useMemo(
+  const recipient = sendRecipient.trim()
+  // Only a reserve for Max. Never reuse a prior simulation for signing.
+  const feeScope = JSON.stringify([chain.chainId, account?.address, connectorId, sendAsset.denom, recipient, sendMemo.trim()])
+  const fallbackFeeMicro = useMemo(
     () =>
       BigInt(
         Math.ceil(
@@ -365,6 +371,7 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
       ),
     [gasPrice, sendAsset.kind]
   )
+  const sendFeeMicro = feeReserve?.scope === feeScope ? feeReserve.micro : fallbackFeeMicro
   const sendFeeDisplay = useMemo(
     () =>
       `${formatTokenAmount(sendFeeMicro.toString(), 6, 6)} ${nativeSymbol}`,
@@ -372,7 +379,6 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
   )
   const luncBalanceMicro = useMemo(() => parseBigInt(luncAmount), [luncAmount])
   const requiresLuncFee = sendAsset.denom !== CLASSIC_DENOMS.lunc.coinMinimalDenom
-  const recipient = sendRecipient.trim()
   const recipientIsValid = TERRA_ADDRESS_PATTERN.test(recipient)
   const canQuerySendTaxable =
     isClassic &&
@@ -800,11 +806,13 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
       const [
         { connectSigningClientForConnector },
         { MsgExecuteContract },
-        { MsgSend }
+        { MsgSend },
+        { calculateSendFee, availableForFee }
       ] = await Promise.all([
         import("./walletAdapters"),
         import("cosmjs-types/cosmwasm/wasm/v1/tx"),
-        import("cosmjs-types/cosmos/bank/v1beta1/tx")
+        import("cosmjs-types/cosmos/bank/v1beta1/tx"),
+        import("./sendNetworkFee")
       ])
       const signerAddress = account.address
       const client = await connectSigningClientForConnector(connectorId)
@@ -838,12 +846,17 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
               })
             }
 
-      const result = await client.signAndBroadcast(
-        signerAddress,
-        [msg],
-        "auto",
-        sendMemo.trim()
-      )
+      const memo = sendMemo.trim()
+      const gas = await client.simulate(signerAddress, [msg], memo)
+      const fee = calculateSendFee(gas, gasPrice, chain.nativeDenom)
+      const required = BigInt(fee.amount[0].amount)
+      if (required > availableForFee(sendBalanceMicro, sendAmountMicro, luncBalanceMicro, !requiresLuncFee)) {
+        setFeeReserve({ scope: feeScope, micro: required })
+        const display = formatTokenAmount(required.toString(), 6, 6)
+        throw new TxNotStartedError(`Reserve ${display} ${nativeSymbol} for fees. No transaction was signed.` +
+          (requiresLuncFee ? "" : " Tap Max again to update the amount."))
+      }
+      const result = await client.signAndBroadcast(signerAddress, [msg], fee, memo)
       if (result.code !== 0) {
         throw new Error(result.rawLog || "Send failed")
       }
@@ -882,8 +895,14 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
       resetSendForm()
       setView("wallet")
     } catch (error) {
-      const message = formatTxError(error, "Send failed")
-      setSendError(message)
+      if (isTxConfirmationUnknown(error)) {
+        // A signed transfer may already have landed. Keep only the receipt,
+        // never a pre-filled repeat transfer behind the recovery dialog.
+        resetSendForm()
+        setView("wallet")
+      } else {
+        setSendError(formatTxError(error, "Send failed"))
+      }
       failTx(error)
     } finally {
       setSendSubmitting(false)
@@ -893,7 +912,13 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
     canCoverSendFee,
     chain.chainId,
     chain.name,
+    chain.nativeDenom,
     connectorId,
+    feeScope,
+    gasPrice,
+    luncBalanceMicro,
+    nativeSymbol,
+    requiresLuncFee,
     failTx,
     finishTx,
     prepareWalletForTx,
@@ -958,7 +983,7 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
                   <small>{account && sendBalanceValue !== undefined ? formatUsd(sendBalanceValue) : "--"}</small>
                 </div>
                 <div className={styles.sendHeroMetric}>
-                  <span>Network fee</span>
+                  <span>Est. network fee</span>
                   <strong>{sendFeeDisplay}</strong>
                   <small>Paid in {nativeSymbol}</small>
                 </div>
@@ -1105,7 +1130,7 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
                   </div>
                 </div>
                 <div className={styles.detailRow}>
-                  <span>Network fee</span>
+                  <span>Est. network fee</span>
                   <strong>{sendFeeDisplay}</strong>
                 </div>
                 <div className={styles.detailRow}>

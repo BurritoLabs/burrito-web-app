@@ -1,5 +1,8 @@
 import { normalizeTxHash } from "./receiptJournal"
 
+// A local preflight stop is not an on-chain failure or an unknown receipt.
+export class TxNotStartedError extends Error {}
+
 // Keep this module independent of the signing SDK: the transaction status
 // dialog also loads on read-only routes.
 export class TxConfirmationUnknownError extends Error {

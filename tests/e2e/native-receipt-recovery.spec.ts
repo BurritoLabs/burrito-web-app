@@ -61,6 +61,7 @@ for (const resume of ["online", "pageshow", "visibility"] as const) {
     await unknown(page).getByRole("button", { name: "Check chain receipt" }).click()
     await expect(unknown(page)).toContainText("No confirmed receipt yet.")
     const before = probe.reads.length
+    await expect(page.getByLabel("Balance reads")).toHaveText("1/1")
     if (resume !== "visibility") probe.code = 0
     await page.evaluate(reason => {
       Reflect.deleteProperty(document, "visibilityState")
@@ -76,6 +77,7 @@ for (const resume of ["online", "pageshow", "visibility"] as const) {
       await page.clock.fastForward(11_000)
     }
     await expect(page.getByRole("dialog", { name: "Transaction confirmed" })).toBeVisible({ timeout: 3000 })
+    await expect(page.getByLabel("Balance reads")).toHaveText("2/2")
     await expect(page.getByLabel("Accepted intents")).toHaveText("1")
     await expect(page.locator("vite-error-overlay")).toHaveCount(0)
     expect(await saved(page)).toBeNull()
@@ -165,7 +167,7 @@ test("a late journal entry blocks submission and a delayed lookup cannot finish 
   await dialog.getByRole("button", { name: "Clear reminder without sending" }).click()
   await submit.click()
   await expect(page.getByLabel("Accepted intents")).toHaveText("1")
-  await expect(dialog.getByRole("link")).toHaveAttribute("href", "https://finder.burrito.money/mainnet/tx/" + hash)
+  await expect(dialog.getByRole("link", { name: /^ABABAB/ })).toHaveAttribute("href", "https://finder.burrito.money/mainnet/tx/" + hash)
   const next = await saved(page)
   expect(JSON.parse(next!)).toStrictEqual({ chainKey: "luna", startedAt: expect.any(Number), hash })
   const response = page.waitForResponse(classic)
