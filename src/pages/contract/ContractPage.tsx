@@ -1,3 +1,4 @@
+import { amountInputError } from "../../app/utils/transactionAmount"
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -67,6 +68,7 @@ const Contract = () => {
   const [instantiateAdmin, setInstantiateAdmin] = useState("")
   const [instantiateMsg, setInstantiateMsg] = useState(DEFAULT_INSTANTIATE_MSG)
   const [instantiateFunds, setInstantiateFunds] = useState("")
+  const instantiateFundsError = amountInputError(instantiateFunds, 6)
   const [instantiateFundsDenom, setInstantiateFundsDenom] = useState<string>(
     nativeDenom
   )
@@ -76,6 +78,7 @@ const Contract = () => {
   const [instantiateAddress, setInstantiateAddress] = useState("")
   const [executeMsg, setExecuteMsg] = useState(DEFAULT_EXECUTE_MSG)
   const [executeFunds, setExecuteFunds] = useState("")
+  const executeFundsError = amountInputError(executeFunds, 6)
   const [executeFundsDenom, setExecuteFundsDenom] = useState<string>(
     nativeDenom
   )
@@ -313,6 +316,7 @@ const Contract = () => {
       return
     }
 
+    if (instantiateFundsError) return
     const fundAmount = toMicroAmount(instantiateFunds)
 
     if (!(await startTx("Instantiate contract"))) return
@@ -384,6 +388,7 @@ const Contract = () => {
       return
     }
 
+    if (executeFundsError) return
     const fundAmount = toMicroAmount(executeFunds)
 
     if (!(await startTx("Execute contract"))) return
@@ -934,6 +939,8 @@ const Contract = () => {
                         <input
                           id="contract-funds-amount"
                           className={styles.txInput}
+                          inputMode="decimal"
+                          aria-invalid={Boolean(instantiateFundsError)}
                           value={instantiateFunds}
                           onChange={(event) =>
                             setInstantiateFunds(event.target.value)
@@ -965,7 +972,9 @@ const Contract = () => {
                       </div>
                     </div>
 
-                    {instantiateError ? (
+                    {instantiateFundsError ? (
+                      <div role="alert" className={styles.queryError}>{instantiateFundsError}</div>
+                    ) : instantiateError ? (
                       <div className={styles.queryError}>{instantiateError}</div>
                     ) : null}
                     {instantiateHash ? (
@@ -1006,7 +1015,7 @@ const Contract = () => {
                       <button
                         className="uiButton uiButtonPrimary"
                         type="submit"
-                        disabled={instantiateSubmitting}
+                        disabled={instantiateSubmitting || Boolean(instantiateFundsError)}
                       >
                         {instantiateSubmitting ? "Processing..." : "Instantiate"}
                       </button>
@@ -1041,6 +1050,8 @@ const Contract = () => {
                         <input
                           id="contract-execute-funds-amount"
                           className={styles.txInput}
+                          inputMode="decimal"
+                          aria-invalid={Boolean(executeFundsError)}
                           value={executeFunds}
                           onChange={(event) => setExecuteFunds(event.target.value)}
                           placeholder="0.0"
@@ -1070,7 +1081,9 @@ const Contract = () => {
                       </div>
                     </div>
 
-                    {executeError ? (
+                    {executeFundsError ? (
+                      <div role="alert" className={styles.queryError}>{executeFundsError}</div>
+                    ) : executeError ? (
                       <div className={styles.queryError}>{executeError}</div>
                     ) : null}
                     {executeHash ? (
@@ -1099,7 +1112,7 @@ const Contract = () => {
                       <button
                         className="uiButton uiButtonPrimary"
                         type="submit"
-                        disabled={executeSubmitting}
+                        disabled={executeSubmitting || Boolean(executeFundsError)}
                       >
                         {executeSubmitting ? "Processing..." : "Execute"}
                       </button>

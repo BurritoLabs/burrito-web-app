@@ -21,7 +21,7 @@ export const parseTokenAmountToBaseUnits = (
   decimals: number,
   label = "Amount"
 ) => {
-  const normalized = value.replace(/,/g, "").trim()
+  const normalized = value.trim()
   if (!/^\d+(\.\d+)?$/.test(normalized)) {
     throw new Error(`${label} must be a positive number.`)
   }

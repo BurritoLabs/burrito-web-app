@@ -310,7 +310,7 @@ export const saveCreatedLaunches = (records: OwnerLaunchRecord[]) => {
 }
 
 export const toNumber = (value: string) => {
-  const parsed = Number(value.replace(/,/g, "").trim())
+  const parsed = /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value.trim()) : NaN
   return Number.isFinite(parsed) ? parsed : 0
 }
 

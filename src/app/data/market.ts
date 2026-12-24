@@ -1058,7 +1058,9 @@ const fetchLocalMarketIndex = async () => {
     return localMarketIndexInFlight.promise
   }
 
-  const remoteUrl = `${BURRITO_MARKET_API_URL}/v1/market/index?${new URLSearchParams({ chain: chainId })}`
+  const indexBase = import.meta.env.DEV && !import.meta.env.VITE_BURRITO_MARKET_API_URL &&
+    !import.meta.env.VITE_BURRITO_REGISTRY_API_URL ? "/burrito-api" : BURRITO_MARKET_API_URL
+  const remoteUrl = `${indexBase}/v1/market/index?${new URLSearchParams({ chain: chainId })}`
   const fallbackUrl = chainId === "columbus-5" ? LOCAL_MARKET_INDEX_URL : null
   const fetchIndex = async () => {
     for (const url of [remoteUrl, fallbackUrl]) {

@@ -1,3 +1,4 @@
+import { amountInputError } from "../../app/utils/transactionAmount"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { priceRefreshOptions } from "../../app/data/prices"
 import { useQuery } from "@tanstack/react-query"
@@ -49,7 +50,6 @@ import {
   formatSwapRate,
   fromMicroAmount,
   parseBigInt,
-  sanitizeAmount,
   toMicroAmount
 } from "../../app/swap/amount"
 import {
@@ -816,10 +816,36 @@ const SwapPanel = ({
     return Array.from(set)
   }, [activeDexIds, defaultNativeDenoms, dexPairs])
 
-  const tradableBankDenoms = useMemo(
-    () => tradableNativeDenoms.filter((denom) => !denom.startsWith("ibc/")),
-    [tradableNativeDenoms]
+  const cachedNativeBalances = useMemo(
+    () => getCachedNativeBalances(accountAddress, chain.chainId),
+    [accountAddress, chain.chainId]
   )
+  const balancesQuery = useQuery({
+    queryKey: ["swap-balances", chain.chainId, accountAddress],
+    queryFn: () => fetchBalances(accountAddress ?? ""),
+    enabled: Boolean(accountAddress),
+    initialData: cachedNativeBalances?.data,
+    initialDataUpdatedAt: cachedNativeBalances?.updatedAt,
+    staleTime: 15_000,
+    refetchInterval: 20_000
+  })
+  const balances = balancesQuery.data ?? EMPTY_BALANCES
+
+  useEffect(() => {
+    cacheNativeBalances(accountAddress, balancesQuery.data, chain.chainId, balancesQuery.dataUpdatedAt)
+  }, [accountAddress, balancesQuery.data, chain.chainId, balancesQuery.dataUpdatedAt])
+
+  // DEX directories include non-standard denoms. Verify selected assets
+  // independently, so unrelated or slow metadata cannot block their quotes.
+  const selectedBankDenoms = useMemo(() => [fromAssetId, toAssetId]
+    .filter(id => id.startsWith("native:") && !id.startsWith("native:ibc/"))
+    .map(id => id.slice("native:".length)).filter(isSafeNativeDenom), [fromAssetId, toAssetId])
+  const heldBankDenoms = useMemo(() => {
+    if (!pickerTarget) return []
+    const held = new Set(balances.map(coin => coin.denom))
+    return tradableNativeDenoms.filter(denom =>
+      !denom.startsWith("ibc/") && held.has(denom) && !selectedBankDenoms.includes(denom))
+  }, [balances, pickerTarget, selectedBankDenoms, tradableNativeDenoms])
   const selectedIbcDenoms = useMemo(() => [fromAssetId, toAssetId]
     .filter(id => id.startsWith("native:ibc/"))
     .map(id => id.slice("native:".length)).filter(isSafeNativeDenom), [fromAssetId, toAssetId])
@@ -835,8 +861,9 @@ const SwapPanel = ({
   const { data: cw20Whitelist = {} } = useResolvedCw20Whitelist(
     directoryContracts, { verifyContracts, skipMarketing: true }
   )
-  const { data: nativeWhitelist = {} } =
-    useResolvedNativeWhitelist(tradableBankDenoms)
+  const { data: selectedNative } = useResolvedNativeWhitelist(selectedBankDenoms)
+  const { data: heldNative } = useResolvedNativeWhitelist(heldBankDenoms)
+  const nativeWhitelist = useMemo(() => ({ ...heldNative, ...selectedNative }), [heldNative, selectedNative])
   const { data: ibcWhitelist = {} } = useResolvedIbcWhitelist(selectedIbcDenoms)
 
   const overrideCw20Whitelist = useMemo<Record<string, Cw20Token>>(() => {
@@ -1182,6 +1209,7 @@ const SwapPanel = ({
 
   const unitsReady = Boolean(fromAsset.decimalsVerified && toAsset.decimalsVerified &&
     fromAsset.id === fromAssetId && toAsset.id === toAssetId && fromAsset.id !== toAsset.id)
+  const amountError = amountInputError(amountIn, fromAsset.decimalsVerified ? fromAsset.decimals : undefined)
   const amountInMicro = useMemo(
     () => unitsReady ? toMicroAmount(amountIn, fromAsset.decimals) : 0n,
     [amountIn, fromAsset.decimals, unitsReady]
@@ -1197,25 +1225,6 @@ const SwapPanel = ({
     () => amountInMicro - platformFeeMicro,
     [amountInMicro, platformFeeMicro]
   )
-
-  const cachedNativeBalances = useMemo(
-    () => getCachedNativeBalances(accountAddress),
-    [accountAddress]
-  )
-  const balancesQuery = useQuery({
-    queryKey: ["swap-balances", chain.chainId, accountAddress],
-    queryFn: () => fetchBalances(accountAddress ?? ""),
-    enabled: Boolean(accountAddress),
-    initialData: cachedNativeBalances?.data,
-    initialDataUpdatedAt: cachedNativeBalances?.updatedAt,
-    staleTime: 15_000,
-    refetchInterval: 20_000
-  })
-  const balances = balancesQuery.data ?? EMPTY_BALANCES
-
-  useEffect(() => {
-    cacheNativeBalances(accountAddress, balancesQuery.data)
-  }, [accountAddress, balancesQuery.data])
 
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
@@ -1259,17 +1268,17 @@ const SwapPanel = ({
 
   const assetBalanceMap = useMemo(() => {
     const map = new Map<string, bigint>()
+    const bank = new Map(balances.map(coin => [coin.denom, coin.amount]))
+    const tokens = new Map(cw20Balances.map(token => [token.address, token.balance]))
 
     for (const asset of assets) {
       if (asset.type === "native" && asset.denom) {
-        const coin = balances.find((item) => item.denom === asset.denom)
-        map.set(asset.id, parseBigInt(coin?.amount))
+        map.set(asset.id, parseBigInt(bank.get(asset.denom)))
         continue
       }
       if (asset.type === "cw20" && asset.contract) {
         const contract = asset.contract.toLowerCase()
-        const tokenBalance = cw20Balances.find((item) => item.address === contract)
-        map.set(asset.id, parseBigInt(focusedCw20Balances[contract] ?? tokenBalance?.balance))
+        map.set(asset.id, parseBigInt(focusedCw20Balances[contract] ?? tokens.get(contract)))
       }
     }
 
@@ -1938,11 +1947,14 @@ const SwapPanel = ({
                       .filter(Boolean)
                       .join(" ")}
                     inputMode="decimal"
+                    aria-label="Swap amount"
+                    aria-invalid={Boolean(amountError)}
                     value={amountIn}
-                    onChange={(event) => setAmountIn(sanitizeAmount(event.target.value))}
+                    onChange={(event) => setAmountIn(event.target.value)}
                     placeholder="0.00"
                   />
                 </div>
+                {amountError ? <p role="alert" className={styles.error}>{amountError}</p> : null}
                 <div className={styles.fieldFooter}>
                   <span>
                     Balance:{" "}

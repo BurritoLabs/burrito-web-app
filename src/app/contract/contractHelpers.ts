@@ -3,11 +3,7 @@ export const DEFAULT_INSTANTIATE_MSG = '{\n  "count": 0\n}'
 export const DEFAULT_EXECUTE_MSG = "{\n  \n}"
 export const DEFAULT_MIGRATE_MSG = "{\n  \n}"
 
-export const toMicroAmount = (value: string) => {
-  const num = Number(value)
-  if (!Number.isFinite(num) || num <= 0) return "0"
-  return Math.floor(num * 1_000_000).toString()
-}
+export { toNativeUnits as toMicroAmount } from "../utils/transactionAmount"
 
 export const parseJsonRecord = (value: string, label: string) => {
   const parsed = JSON.parse(value) as unknown

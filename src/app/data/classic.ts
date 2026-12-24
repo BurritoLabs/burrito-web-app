@@ -24,7 +24,7 @@ const getNativeBalanceCacheKey = (
   address: string,
   chainId: string = CLASSIC_CHAIN.chainId
 ) =>
-  `burrito:native-balances:${chainId}:${address
+  `burrito:native-balances:v2:${chainId}:${address
     .trim()
     .toLowerCase()}`
 
@@ -42,7 +42,8 @@ export const getCachedNativeBalances = (
     if (!Array.isArray(parsed.data) || typeof parsed.updatedAt !== "number") {
       return undefined
     }
-    if (Date.now() - parsed.updatedAt > NATIVE_BALANCE_CACHE_TTL) {
+    const age = Date.now() - parsed.updatedAt
+    if (!Number.isFinite(age) || age < 0 || age > NATIVE_BALANCE_CACHE_TTL) {
       return undefined
     }
     return parsed
@@ -54,13 +55,20 @@ export const getCachedNativeBalances = (
 export const cacheNativeBalances = (
   address: string | undefined,
   balances: CoinBalance[] | undefined,
-  chainId?: string
+  chainId: string,
+  updatedAt: number
 ) => {
   if (!address || !balances || typeof window === "undefined") return
+  // Hydrating a cached query is not a refresh. Never extend its original lifetime
+  // or replace a more recent snapshot fetched by another screen.
+  const age = Date.now() - updatedAt
+  if (!Number.isFinite(age) || age < 0 || age > NATIVE_BALANCE_CACHE_TTL) return
+  const existing = getCachedNativeBalances(address, chainId)
+  if (existing && existing.updatedAt >= updatedAt) return
   try {
     window.localStorage.setItem(
       getNativeBalanceCacheKey(address, chainId),
-      JSON.stringify({ data: balances, updatedAt: Date.now() })
+      JSON.stringify({ data: balances, updatedAt })
     )
   } catch {
     // Ignore storage failures; live balance fetching still works.

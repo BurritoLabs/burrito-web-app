@@ -1,3 +1,4 @@
+import { parseTransactionAmount } from "../utils/transactionAmount"
 import { toBase64, toUtf8 } from "@cosmjs/encoding"
 import { MsgExecuteContract } from "cosmjs-types/cosmwasm/wasm/v1/tx"
 import { getLaunchpadConfig } from "../config/launchpadConfig"
@@ -146,17 +147,18 @@ export const parseLuncAmountToBaseUnits = (value: string) =>
   )
 
 export const formatSlippageTolerance = (percentValue: string) => {
-  const normalized = percentValue.replace(/,/g, "").trim()
+  const normalized = percentValue.trim()
   if (!/^\d+(\.\d+)?$/.test(normalized)) {
     throw new Error("Slippage must be a positive number.")
   }
 
-  const percent = Number(normalized)
-  if (!Number.isFinite(percent) || percent <= 0 || percent > 50) {
+  const ppm = parseTransactionAmount(normalized, 4)
+  if (ppm === undefined) throw new Error("Use at most 4 decimal places for slippage.")
+  if (ppm <= 0n || ppm > 500_000n) {
     throw new Error("Slippage must be greater than 0% and no more than 50%.")
   }
 
-  return (percent / 100).toFixed(6).replace(/0+$/, "").replace(/\.$/, "")
+  return "0." + ppm.toString().padStart(6, "0").replace(/0+$/, "")
 }
 
 export const buildIncreaseAllowanceMessage = ({

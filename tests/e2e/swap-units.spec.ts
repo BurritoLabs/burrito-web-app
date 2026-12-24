@@ -6,10 +6,18 @@ test("Swap only resolves selected contracts and does not guess missing units", a
   const contract = "terra1dut9t6cglr2ns2gherm7dtwk3u05xtz0gqan8a7j0ehtkqkdefws7g20e4"
   const traced = new Set<string>()
   const checked = new Set<string>()
+  const bank = new Set<string>()
   await page.route("**/*", async route => {
     const { hostname, pathname } = new URL(route.request().url())
     if (hostname === "127.0.0.1" && !pathname.startsWith("/__registry-test")) return route.continue()
     if (pathname.includes("/ibc/apps/transfer/")) traced.add(pathname.split("/").at(-1)!)
+    if (pathname.includes("/denoms_metadata/") && !pathname.includes("ibc%2F")) {
+      const base = pathname.split("/").at(-1)!
+      bank.add(base)
+      if (base === "unew") return route.fulfill({ json: {
+        metadata: { base, display: "NEW", denom_units: [{ denom: base, exponent: 0 }, { denom: "NEW", exponent: 8 }] }
+      } })
+    }
     if (pathname.includes("/smart/")) {
       const address = pathname.split("/contract/")[1].split("/")[0]
       checked.add(address)
@@ -31,4 +39,10 @@ test("Swap only resolves selected contracts and does not guess missing units", a
   await expect(page.getByRole("button", { name: "Max", exact: true })).toBeEnabled()
   await expect(page.getByText(/Token units not verified/)).toHaveCount(0)
   expect([...traced]).toEqual([hash])
+  expect([...bank]).toEqual([])
+  await swap("native:unew")
+  await expect.poll(() => [...bank]).toEqual(["unew"])
+  await expect(page.getByRole("button", { name: "Max", exact: true })).toBeEnabled()
+  await page.getByPlaceholder("0.00").fill("1.000000001")
+  await expect(page.getByText(/at most 8 decimal places/)).toBeVisible()
 })

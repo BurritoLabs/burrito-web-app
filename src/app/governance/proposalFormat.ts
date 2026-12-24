@@ -1,5 +1,5 @@
 import type { CoinBalance } from "../data/classic"
-import { formatTokenAmount, toUnitAmount } from "../utils/format"
+import { formatTokenAmount } from "../utils/format"
 import { getActiveAppChainKey } from "../activeChain"
 
 export type SummaryMap = Record<string, unknown>
@@ -33,11 +33,7 @@ export const toSafeBigInt = (value?: string | number | bigint | null) => {
   }
 }
 
-export const toMicroAmount = (value: string) => {
-  const num = Number(value)
-  if (!Number.isFinite(num) || num <= 0) return "0"
-  return Math.floor(num * 1_000_000).toString()
-}
+export { toNativeUnits as toMicroAmount } from "../utils/transactionAmount"
 
 export type VoteChoice = "YES" | "NO" | "NO_WITH_VETO" | "ABSTAIN"
 
@@ -83,17 +79,11 @@ export const formatDurationLabel = (seconds: number) => {
   return `${minutes} minute${minutes === 1 ? "" : "s"}`
 }
 
-export const sanitizeDecimalInput = (value: string) => {
-  const cleaned = value.replace(/[^\d.]/g, "")
-  const [whole = "", ...fractionParts] = cleaned.split(".")
-  const fraction = fractionParts.join("").slice(0, 6)
-  return fractionParts.length ? `${whole}.${fraction}` : whole
-}
-
 export const formatAmountInput = (microAmount: string) => {
-  const value = toUnitAmount(microAmount, 6)
-  if (!Number.isFinite(value) || value <= 0) return ""
-  return value.toFixed(6).replace(/\.?0+$/, "")
+  if (!/^\d+$/.test(microAmount) || BigInt(microAmount) === 0n) return ""
+  const digits = BigInt(microAmount).toString().padStart(7, "0")
+  const fraction = digits.slice(-6).replace(/0+$/, "")
+  return digits.slice(0, -6) + (fraction ? "." + fraction : "")
 }
 
 export const normalizeRenderedVoteOption = (value: string): string => {

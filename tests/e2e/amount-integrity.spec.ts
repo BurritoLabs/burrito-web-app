@@ -1,0 +1,21 @@
+import { expect, test } from "@playwright/test"
+
+test("a malformed amount is never rewritten into a different swap or proposal deposit", async ({ page }) => {
+  await page.goto("/swap")
+  const amount = page.getByPlaceholder("0.00", { exact: true })
+  await amount.fill("1,5")
+  await expect(amount).toHaveValue("1,5")
+  await expect(amount).toHaveAttribute("aria-invalid", "true")
+  await expect(page.getByText(/Use a period/)).toBeVisible()
+  await amount.fill("1.0000001")
+  await expect(page.getByText(/at most 6 decimal places/)).toBeVisible()
+  await amount.clear()
+  await expect(amount).not.toHaveAttribute("aria-invalid", "true")
+  await page.goto("/proposal/new")
+  const deposit = page.locator("#initial-deposit-input")
+  await deposit.fill("0.0000001")
+  await expect(deposit).toHaveAttribute("aria-invalid", "true")
+  await expect(page.getByText(/at most 6 decimal places/)).toBeVisible()
+  await deposit.fill("1.000001")
+  await expect(deposit).not.toHaveAttribute("aria-invalid", "true")
+})

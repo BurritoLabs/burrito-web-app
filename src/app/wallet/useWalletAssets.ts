@@ -209,7 +209,6 @@ export const useWalletAssets = (accountAddress?: string) => {
     enabled: Boolean(accountAddress),
     initialData: cachedNativeBalances?.data,
     initialDataUpdatedAt: cachedNativeBalances?.updatedAt,
-    placeholderData: (previousData) => previousData,
     retry: 3,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 6000),
     staleTime: 60_000,
@@ -225,8 +224,8 @@ export const useWalletAssets = (accountAddress?: string) => {
     Boolean(accountAddress) && !hasBalanceSnapshot && balancesQuery.isError
 
   useEffect(() => {
-    cacheNativeBalances(accountAddress, balancesQuery.data, chain.chainId)
-  }, [accountAddress, balancesQuery.data, chain.chainId])
+    cacheNativeBalances(accountAddress, balancesQuery.data, chain.chainId, balancesQuery.dataUpdatedAt)
+  }, [accountAddress, balancesQuery.data, chain.chainId, balancesQuery.dataUpdatedAt])
 
   const cachedPrices = useMemo(() => getCachedPrices(), [])
   const { data: prices } = useQuery({

@@ -45,6 +45,13 @@ const VALIDATOR_PAGE_SIZE = 30
 
 const Stake = () => {
   const { account } = useWallet()
+  const { chain } = useAppChain()
+  return <StakeForAccount key={chain.chainId + ":" + (account?.address ?? "")} />
+}
+
+// Reset the selected validator, open form and amounts together on owner changes.
+const StakeForAccount = () => {
+  const { account } = useWallet()
   const { chain, chainKey } = useAppChain()
   const nativeSymbol = chain.displayDenom
   const validatorExplorerUrl = (operatorAddress: string) =>
@@ -54,39 +61,34 @@ const Stake = () => {
     queryKey: ["delegations", chain.chainId, account?.address],
     queryFn: () => fetchDelegations(account?.address ?? ""),
     enabled: Boolean(account?.address),
-    staleTime: 60_000,
-    placeholderData: (previousData) => previousData
+    staleTime: 60_000
   })
 
   const { data: rewards = [] } = useQuery({
     queryKey: ["rewards", chain.chainId, account?.address],
     queryFn: () => fetchRewards(account?.address ?? ""),
     enabled: Boolean(account?.address),
-    staleTime: 60_000,
-    placeholderData: (previousData) => previousData
+    staleTime: 60_000
   })
 
   const { data: spendable = [] } = useQuery({
     queryKey: ["spendable-balances", chain.chainId, account?.address],
     queryFn: () => fetchSpendableBalances(account?.address ?? ""),
     enabled: Boolean(account?.address),
-    staleTime: 60_000,
-    placeholderData: (previousData) => previousData
+    staleTime: 60_000
   })
 
   const { data: unbonding = [] } = useQuery({
     queryKey: ["unbonding", chain.chainId, account?.address],
     queryFn: () => fetchUnbonding(account?.address ?? ""),
     enabled: Boolean(account?.address),
-    staleTime: 60_000,
-    placeholderData: (previousData) => previousData
+    staleTime: 60_000
   })
 
   const { data: validators = [] } = useQuery({
     queryKey: ["validators", chain.chainId],
     queryFn: fetchValidators,
-    staleTime: 10 * 60_000,
-    placeholderData: (previousData) => previousData
+    staleTime: 10 * 60_000
   })
 
 

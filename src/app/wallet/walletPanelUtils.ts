@@ -1,3 +1,4 @@
+import { parseTransactionAmount } from "../utils/transactionAmount"
 import { CLASSIC_DENOMS } from "../chain"
 import type { WalletAssetRow } from "./useWalletAssets"
 import { readAssetDecimals } from "../data/assetPrecision"
@@ -39,16 +40,6 @@ export const TERRA_ADDRESS_PATTERN = /^terra1[0-9a-z]{38}$/
 export const encodeJsonBytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value))
 
-export const sanitizeAmount = (value: string) => {
-  let next = value.replace(/,/g, "").replace(/[^\d.]/g, "")
-  const firstDot = next.indexOf(".")
-  if (firstDot >= 0) {
-    next =
-      next.slice(0, firstDot + 1) + next.slice(firstDot + 1).replace(/\./g, "")
-  }
-  return next
-}
-
 export const parseBigInt = (value?: string) => {
   if (!value) return 0n
   try {
@@ -58,20 +49,8 @@ export const parseBigInt = (value?: string) => {
   }
 }
 
-export const toMicroAmount = (value: string, precision?: number) => {
-  const decimals = readAssetDecimals(precision)
-  if (decimals === undefined) return 0n
-  const cleaned = sanitizeAmount(value).trim()
-  if (!cleaned) return 0n
-  const [wholePartRaw, fracPartRaw = ""] = cleaned.split(".")
-  const wholePart = wholePartRaw || "0"
-  if (!/^\d+$/.test(wholePart) || (fracPartRaw && !/^\d+$/.test(fracPartRaw))) {
-    return 0n
-  }
-  const fracPart = fracPartRaw.slice(0, decimals).padEnd(decimals, "0")
-  const merged = `${wholePart}${fracPart}`.replace(/^0+/, "") || "0"
-  return parseBigInt(merged)
-}
+export const toMicroAmount = (value: string, precision?: number) =>
+  parseTransactionAmount(value, precision) ?? 0n
 
 export const fromMicroAmount = (value: bigint, precision?: number) => {
   const decimals = readAssetDecimals(precision)

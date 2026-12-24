@@ -25,7 +25,7 @@ export const parseLpAmountToBaseUnits = (value: string, decimals: number) =>
   parseTokenAmountToBaseUnits(value, decimals, "LP token amount")
 
 export const getLpUnlockTimestampSeconds = (daysValue: string) => {
-  const normalized = daysValue.replace(/,/g, "").trim()
+  const normalized = daysValue.trim()
   if (!/^\d+$/.test(normalized)) {
     throw new Error("Lock days must be a whole number.")
   }

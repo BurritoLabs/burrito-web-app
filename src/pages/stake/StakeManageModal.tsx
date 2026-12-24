@@ -1,3 +1,4 @@
+import { amountInputError } from "../../app/utils/transactionAmount"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useWallet } from "../../app/wallet/WalletContext"
@@ -148,7 +149,7 @@ const StakeManageModal = ({
       : 0n
   }, [available, availableAmount, maxDelegateReserveMicro, tab])
   const amountWarning = useMemo(() => {
-    if (amountMicroValue <= 0n) return undefined
+    if (amountMicroValue <= 0n) return amountInputError(amount, 6)
     if (amountMicroValue > availableAmount) {
       return `Amount exceeds available ${tab === "Delegate" ? "wallet balance" : "stake"}.`
     }
@@ -161,6 +162,7 @@ const StakeManageModal = ({
     }
     return undefined
   }, [
+    amount,
     amountMicroValue,
     available,
     availableAmount,
@@ -489,6 +491,8 @@ const StakeManageModal = ({
               <input
                 placeholder="0"
                 value={amount}
+                inputMode="decimal"
+                aria-invalid={Boolean(amountWarning)}
                 onChange={(event) => setAmount(event.target.value)}
               />
               <span className={styles.amountDenom}>{nativeSymbol}</span>
@@ -559,7 +563,7 @@ const StakeManageModal = ({
             className={styles.submit}
             type="button"
             onClick={submit}
-            disabled={submitting || walletPreparingForTx || Boolean(amountWarning)}
+            disabled={submitting || walletPreparingForTx || amountMicroValue <= 0n || Boolean(amountWarning)}
           >
             {walletPreparingForTx
               ? "Preparing wallet..."

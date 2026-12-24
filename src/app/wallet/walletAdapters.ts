@@ -459,15 +459,17 @@ export const getAminoOfflineSignerForConnector = async (
 const getConnectorSigningClient = async (
   id: WalletConnectorId,
   feeDenom?: string,
-  preferDirectKeplr = false
+  signingMode: "amino-first" | "keplr-direct" | "connector-default" = "amino-first"
 ): Promise<ClassicStargateClient> => {
   const runtime = getActiveChain()
   const generation = getActiveAppChainGeneration()
   const checkOwner = captureSigningSelection()
   const { connectStargateClient } = await import("./signingClient")
-  const signer = id === "keplr" && preferDirectKeplr
-    ? await getDirectDesktopKeplrSigner()
-    : (await getAminoOfflineSignerForConnector(id)) ?? await getOfflineSignerForConnector(id)
+  const signer = signingMode === "connector-default"
+    ? await getOfflineSignerForConnector(id)
+    : id === "keplr" && signingMode === "keplr-direct"
+      ? await getDirectDesktopKeplrSigner()
+      : (await getAminoOfflineSignerForConnector(id)) ?? await getOfflineSignerForConnector(id)
   if (!signer) throw new Error("Wallet signer not available")
   const signerAddress = await getSignerAddress(signer)
   const verifyOwner = () => {
@@ -493,7 +495,12 @@ export const connectClassicSigningClientForConnector = (id: WalletConnectorId) =
   getConnectorSigningClient(id)
 
 export const connectClassicStargateClientForConnector = (id: WalletConnectorId, feeDenom?: string) =>
-  getConnectorSigningClient(id, feeDenom, true)
+  getConnectorSigningClient(id, feeDenom, "keplr-direct")
+
+// Non-text v1beta1 content cannot be encoded by the default Amino converter.
+// Keep the connector's original signer while using the same dispatch protections.
+export const connectProposalClientForConnector = (id: WalletConnectorId, feeDenom: string) =>
+  getConnectorSigningClient(id, feeDenom, "connector-default")
 
 export const connectSigningClientForConnector =
   connectClassicSigningClientForConnector

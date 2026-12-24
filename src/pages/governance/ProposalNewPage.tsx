@@ -6,7 +6,8 @@ import {
   type FormEvent
 } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { SigningStargateClient, GasPrice } from "@cosmjs/stargate"
+import { toNativeUnits as toMicroAmount, amountInputError } from "../../app/utils/transactionAmount"
+import { formatAmountInput } from "../../app/governance/proposalFormat"
 import type {
   EncodeObject,
   GeneratedType,
@@ -26,8 +27,9 @@ import styles from "../ProposalNew.module.css"
 import { useWallet } from "../../app/wallet/WalletContext"
 import { fetchDepositParams } from "../../app/data/classic"
 import { fetchBalances } from "../../app/data/classic"
-import { getOfflineSignerForConnector } from "../../app/wallet/walletAdapters"
+import { connectProposalClientForConnector, type ClassicStargateClient } from "../../app/wallet/walletAdapters"
 import { formatTxError } from "../../app/utils/txError"
+import { getActiveAppChainGeneration } from "../../app/activeChain"
 import { useAppChain } from "../../app/appChainContext"
 import { getTxExplorerUrl } from "../../app/explorer"
 
@@ -51,9 +53,9 @@ const estimateFallbackFee = (gasPriceMicro: number) =>
   buildEstimatedFee(FALLBACK_GAS, gasPriceMicro)
 
 const estimateSubmitFee = async (
-  client: SigningStargateClient,
+  client: ClassicStargateClient,
   signerAddress: string,
-  messages: Parameters<SigningStargateClient["simulate"]>[1],
+  messages: Parameters<ClassicStargateClient["simulate"]>[1],
   gasPriceMicro: number
 ) => {
   try {
@@ -65,12 +67,6 @@ const estimateSubmitFee = async (
       gasPriceMicro
     )
   }
-}
-
-const toMicroAmount = (value: string) => {
-  const num = Number(value)
-  if (!Number.isFinite(num) || num <= 0) return "0"
-  return Math.floor(num * 1_000_000).toString()
 }
 
 const isTerraAddress = (value: string) => /^terra1[0-9a-z]{38}$/.test(value)
@@ -133,7 +129,7 @@ const ProposalNew = () => {
       (coin) => coin.denom === nativeDenom
     )
     if (!min?.amount) return ""
-    return (Number(min.amount) / 1_000_000).toFixed(0)
+    return formatAmountInput(min.amount)
   }, [depositParams, nativeDenom])
 
   const proposalTypeOptions = useMemo(
@@ -222,7 +218,7 @@ const ProposalNew = () => {
     if (proposalType === "EXECUTE") {
       const msgJson = JSON.parse(executeMsg) as Record<string, unknown>
       const parsedFunds = funds
-        .filter((item) => Number(item.amount))
+        .filter((item) => toMicroAmount(item.amount) !== "0")
         .map((item) => ({
           denom: item.denom,
           amount: toMicroAmount(item.amount)
@@ -246,7 +242,7 @@ const ProposalNew = () => {
 
   const buildMsg = (registry: Registry, proposer: string) => {
     const content = buildContent()
-    const initialDeposit = Number(deposit)
+    const initialDeposit = toMicroAmount(deposit) !== "0"
       ? [
           {
             denom: nativeDenom,
@@ -265,11 +261,17 @@ const ProposalNew = () => {
     }
   }
 
+  const depositIssue = amountInputError(deposit, 6)
+  const contentIssue = proposalType === "SPEND"
+    ? amountInputError(spendAmount, 6)
+    : proposalType === "EXECUTE"
+      ? funds.map(item => amountInputError(item.amount, 6)).find(Boolean)
+      : undefined
   const canEstimateFee = useMemo(() => {
     if (!account?.address) return false
     if (!title.trim() || !description.trim()) return false
     if (proposalType === "SPEND") {
-      return isTerraAddress(spendRecipient) && Number(spendAmount) > 0
+      return isTerraAddress(spendRecipient) && toMicroAmount(spendAmount) !== "0"
     }
     if (proposalType === "PARAMS") {
       return changes.every(
@@ -348,7 +350,7 @@ const ProposalNew = () => {
   }
 
   const depositMicro = useMemo(() => {
-    return Number(deposit) ? BigInt(toMicroAmount(deposit)) : 0n
+    return BigInt(toMicroAmount(deposit))
   }, [deposit])
 
   const feeMicro = feeEstimate ? BigInt(feeEstimate.feeAmount) : 0n
@@ -373,6 +375,7 @@ const ProposalNew = () => {
     (secondaryDenom === feeDenom && ustcAfterTx < 0n)
   const canSubmit =
     !!account?.address &&
+    !depositIssue && !contentIssue &&
     canEstimateFee &&
     !!feeEstimate &&
     !submitting &&
@@ -419,7 +422,7 @@ const ProposalNew = () => {
         setError("Recipient address is invalid.")
         return
       }
-      if (!Number(spendAmount)) {
+      if (toMicroAmount(spendAmount) === "0") {
         setError("Spend amount is required.")
         return
       }
@@ -446,35 +449,29 @@ const ProposalNew = () => {
       }
     }
 
+    const generation = getActiveAppChainGeneration()
     if (!(await startTx("Submit proposal"))) return
     try {
       setSubmitting(true)
       if (!connectorId) throw new Error("Wallet not connected")
-      const signer = await getOfflineSignerForConnector(connectorId)
-      const signerAccount = (await signer.getAccounts())[0]
-      if (!signerAccount?.address) {
-        throw new Error("Wallet account unavailable")
+      if (getActiveAppChainGeneration() !== generation) {
+        throw new Error("The selected chain changed. Review the proposal and try again.")
       }
-      const signerAddress = signerAccount.address
-
-      const registry = getRegistry()
-
-      const msg = buildMsg(registry, signerAddress)
-
-      const client = await SigningStargateClient.connectWithSigner(
-        chain.runtime.chain.rpc,
-        signer,
-        {
-          registry,
-          gasPrice: GasPrice.fromString(`${gasPriceMicro}${feeDenom}`)
-        }
-      )
+      const signerAddress = account.address
+      const msg = buildMsg(getRegistry(), signerAddress)
+      const client = await connectProposalClientForConnector(connectorId, feeDenom)
       const finalFee = await estimateSubmitFee(
         client,
         signerAddress,
         [msg],
         gasPriceMicro
       )
+      const availableForFee = feeDenom === nativeDenom
+        ? luncBalanceMicro - depositMicro
+        : ustcBalanceMicro
+      if (BigInt(finalFee.feeAmount) > availableForFee) {
+        throw new Error("Insufficient balance for the estimated network fee.")
+      }
       const result = await client.signAndBroadcast(signerAddress, [msg], {
         amount: [{ amount: finalFee.feeAmount, denom: feeDenom }],
         gas: String(finalFee.gasWanted)
@@ -624,6 +621,7 @@ const ProposalNew = () => {
                 <input
                   className={`${styles.input} ${styles.inputHasSuffix} ${styles.numberInput}`}
                   id="initial-deposit-input"
+                  aria-invalid={Boolean(depositIssue)}
                   value={deposit}
                   onChange={(event) => {
                     setDeposit(event.target.value)
@@ -635,6 +633,7 @@ const ProposalNew = () => {
                 />
                 <span className={styles.suffix}>{nativeSymbol}</span>
               </div>
+              {depositIssue ? <div role="alert" className={styles.error}>{depositIssue}</div> : null}
             </div>
           </div>
 
@@ -658,9 +657,8 @@ const ProposalNew = () => {
                       className={styles.input}
                       value={spendAmount}
                       onChange={(event) => setSpendAmount(event.target.value)}
-                      type="number"
-                      min="0"
-                      step="0.000001"
+                      type="text"
+                      inputMode="decimal"
                     />
                     <select
                       className={styles.input}
@@ -787,9 +785,8 @@ const ProposalNew = () => {
                         next[index] = { ...next[index], amount: event.target.value }
                         setFunds(next)
                       }}
-                      type="number"
-                      min="0"
-                      step="0.000001"
+                      type="text"
+                      inputMode="decimal"
                       placeholder="amount"
                     />
                     <select
@@ -834,7 +831,7 @@ const ProposalNew = () => {
             </div>
           ) : null}
 
-          {error ? <div className={styles.error}>{error}</div> : null}
+          {contentIssue ? <div role="alert" className={styles.error}>{contentIssue}</div> : error ? <div className={styles.error}>{error}</div> : null}
           {txHash ? (
             <div className={styles.success}>
               Submitted. Tx: <a href={getTxExplorerUrl(chainKey, txHash)} target="_blank" rel="noreferrer">{txHash}</a>

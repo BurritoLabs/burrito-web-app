@@ -1,3 +1,4 @@
+import { amountInputError } from "../utils/transactionAmount"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -57,7 +58,6 @@ import {
   fromMicroAmount,
   getRecentRecipientsStorageKey,
   parseBigInt,
-  sanitizeAmount,
   toMicroAmount,
   toSelectedAsset,
   type RecentRecipientEntry,
@@ -72,7 +72,33 @@ import {
   WalletIcon
 } from "./WalletPanelIcons"
 
-const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) => {
+type WalletPanelProps = { onNavigationReady?: () => void }
+
+const WalletPanel = (props: WalletPanelProps) => {
+  const { account } = useWallet()
+  const { chain } = useAppChain()
+  const storageKey = account?.address
+    ? getRecentRecipientsStorageKey(account.address, chain.chainId)
+    : undefined
+  // Never hand a draft, recipient list or pending completion to a new owner.
+  return <AccountPanel key={storageKey ?? chain.chainId} storageKey={storageKey} {...props} />
+}
+
+function readRecipients(key?: string): RecentRecipientEntry[] {
+  if (!key || typeof window === "undefined") return []
+  try {
+    const saved = JSON.parse(readLocalStorageValue(key) ?? "[]")
+    if (!Array.isArray(saved)) return []
+    return saved
+      .filter(entry => typeof entry?.address === "string" && TERRA_ADDRESS_PATTERN.test(entry.address))
+      .sort((left, right) => (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0))
+      .slice(0, RECENT_RECIPIENT_LIMIT)
+  } catch {
+    return []
+  }
+}
+
+const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { storageKey?: string }) => {
   const {
     account,
     connectorId,
@@ -114,13 +140,12 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
     denom: chain.nativeDenom,
     decimals: chain.runtime.nativeDenom.coinDecimals
   }))
-  const selectionChainRef = useRef(chain.chainId)
   const [sendRecipient, setSendRecipient] = useState("")
   const [sendAmount, setSendAmount] = useState("")
   const [sendMemo, setSendMemo] = useState("")
   const [sendError, setSendError] = useState<string>()
   const [sendSubmitting, setSendSubmitting] = useState(false)
-  const [recentRecipients, setRecentRecipients] = useState<RecentRecipientEntry[]>([])
+  const [recentRecipients, setRecentRecipients] = useState(() => readRecipients(storageKey))
   const [buyModalOpen, setBuyModalOpen] = useState(false)
 
   const {
@@ -147,27 +172,6 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
     setSendError(undefined)
     setSendSubmitting(false)
   }, [])
-
-  useEffect(() => {
-    // Initialize during render, not in a mount effect: replaying effects must
-    // not replace the asset chosen by a queued first-click navigation intent.
-    if (selectionChainRef.current === chain.chainId) return
-    selectionChainRef.current = chain.chainId
-    setSelectedAsset({
-      symbol: chain.displayDenom,
-      name: chain.name,
-      denom: chain.nativeDenom,
-      decimals: chain.runtime.nativeDenom.coinDecimals
-    })
-    resetSendForm()
-  }, [
-    chain.chainId,
-    chain.displayDenom,
-    chain.name,
-    chain.nativeDenom,
-    chain.runtime.nativeDenom.coinDecimals,
-    resetSendForm
-  ])
 
   const handleRetryBalances = useCallback(() => {
     if (!account?.address) return
@@ -248,46 +252,6 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
     window.addEventListener("resize", handleResize)
     return () => window.removeEventListener("resize", handleResize)
   }, [isOpen])
-
-  useEffect(() => {
-    if (typeof window === "undefined") return
-    if (!account?.address) {
-      setRecentRecipients([])
-      return
-    }
-
-    const stored = readLocalStorageValue(
-      getRecentRecipientsStorageKey(account.address, chain.chainId)
-    )
-    if (!stored) {
-      setRecentRecipients([])
-      return
-    }
-
-    try {
-      const parsed = JSON.parse(stored) as RecentRecipientEntry[]
-      if (!Array.isArray(parsed)) {
-        setRecentRecipients([])
-        return
-      }
-      setRecentRecipients(
-        parsed
-          .filter((entry) => typeof entry?.address === "string" && entry.address)
-          .sort((left, right) => (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0))
-          .slice(0, RECENT_RECIPIENT_LIMIT)
-      )
-    } catch {
-      setRecentRecipients([])
-    }
-  }, [account?.address, chain.chainId])
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !account?.address) return
-    writeLocalStorageValue(
-      getRecentRecipientsStorageKey(account.address, chain.chainId),
-      JSON.stringify(recentRecipients.slice(0, RECENT_RECIPIENT_LIMIT))
-    )
-  }, [account?.address, chain.chainId, recentRecipients])
 
   const toggleHiddenToken = (key: string) => {
     if (
@@ -386,6 +350,7 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
     () => parseBigInt(sendAsset.amount),
     [sendAsset.amount]
   )
+  const sendAmountError = amountInputError(sendAmount, sendAsset.decimals)
   const sendAmountMicro = useMemo(
     () => toMicroAmount(sendAmount, sendAsset.decimals),
     [sendAmount, sendAsset.decimals]
@@ -889,7 +854,7 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
           `cw20balance:${account.address}:${chain.chainId}`
         )
       }
-      setRecentRecipients((prev) => {
+      if (storageKey) {
         const nextEntry: RecentRecipientEntry = {
           address: recipient,
           memoUsed: Boolean(sendMemo.trim()),
@@ -897,11 +862,11 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
           assetSymbol: sendAsset.symbol,
           lastUsedAt: Date.now()
         }
-        return [nextEntry, ...prev.filter((entry) => entry.address !== recipient)].slice(
-          0,
-          RECENT_RECIPIENT_LIMIT
-        )
-      })
+        const prior = readRecipients(storageKey).filter(entry => entry.address !== recipient)
+        const next = [nextEntry, ...prior].slice(0, RECENT_RECIPIENT_LIMIT)
+        writeLocalStorageValue(storageKey, JSON.stringify(next))
+        setRecentRecipients(next)
+      }
       void Promise.allSettled([
         queryClient.invalidateQueries({
           queryKey: ["wallet", chain.chainId, "balances", account.address]
@@ -945,6 +910,7 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
     sendFeeDisplay,
     sendFeeMicro,
     sendMemo,
+    storageKey,
     startTx
   ])
 
@@ -1069,11 +1035,12 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
                     className={styles.sendAmountInput}
                     placeholder="0.0"
                     aria-label="Amount"
+                    aria-invalid={Boolean(sendAmountError)}
                     disabled={readAssetDecimals(sendAsset.decimals) === undefined}
                     inputMode="decimal"
                     value={sendAmount}
                     onChange={(event) => {
-                      setSendAmount(sanitizeAmount(event.target.value))
+                      setSendAmount(event.target.value)
                       if (sendError) setSendError(undefined)
                     }}
                   />
@@ -1081,6 +1048,7 @@ const WalletPanel = ({ onNavigationReady }: { onNavigationReady?: () => void }) 
                     {sendAsset.symbol}
                   </span>
                 </div>
+                {sendAmountError ? <div role="alert" className={styles.formError}>{sendAmountError}</div> : null}
                 <div className={styles.sendAmountMeta}>
                   <span>{sendAmountValue !== undefined ? formatUsd(sendAmountValue) : "≈ --"}</span>
                   <span>{account ? `Remaining ${sendRemainingDisplay}` : "Remaining --"}</span>

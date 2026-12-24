@@ -1,9 +1,6 @@
 import { useEffect } from "react"
 import { createPortal } from "react-dom"
-import {
-  formatAmountInput,
-  sanitizeDecimalInput
-} from "../../app/governance/proposalFormat"
+import { formatAmountInput } from "../../app/governance/proposalFormat"
 import {
   formatTimestamp,
   formatTokenAmount
@@ -144,7 +141,7 @@ const ProposalDepositModal = ({
                 type="text"
                 value={depositAmount}
                 onChange={(event) =>
-                  onUpdateAmount(sanitizeDecimalInput(event.target.value))
+                  onUpdateAmount(event.target.value)
                 }
                 placeholder="0.0"
                 disabled={depositSubmitting}

@@ -1,3 +1,4 @@
+import { amountInputError } from "../../app/utils/transactionAmount"
 import {
   useEffect,
   useMemo,
@@ -872,12 +873,12 @@ const ProposalDetails = () => {
 
   const depositValidationMessage = useMemo(() => {
     if (!account?.address) return "Please connect a wallet first."
-    if (depositAmountMicro <= 0n) return "Enter an amount greater than zero."
+    if (depositAmountMicro <= 0n) return amountInputError(depositAmount, 6) ?? "Enter an amount greater than zero."
     if (depositAmountMicro > toSafeBigInt(luncBalance)) {
       return `Insufficient ${nativeSymbol} balance.`
     }
     return undefined
-  }, [account?.address, depositAmountMicro, luncBalance, nativeSymbol])
+  }, [account?.address, depositAmount, depositAmountMicro, luncBalance, nativeSymbol])
 
   const submitDeposit = async () => {
     if (!proposalId) return
