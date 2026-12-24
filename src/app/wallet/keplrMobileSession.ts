@@ -10,7 +10,13 @@ type Session = {
   namespaces?: { cosmos?: { accounts?: string[] } }
   sessionProperties?: Record<string, string>
 }
-type SignClient = { session?: { getAll?: () => Session[] } }
+type SessionEvent = { topic?: string }
+type SessionListener = (event: SessionEvent) => void
+type SignClient = {
+  session?: { getAll?: () => Session[] }
+  on?: (name: string, listener: SessionListener) => void
+  off?: (name: string, listener: SessionListener) => void
+}
 type Client = {
   signClient?: SignClient
   initSignClient?: () => Promise<void>
@@ -47,6 +53,42 @@ export function liveKeplrMobileAddress(wallet: ChainWalletBase, chainId: string)
   try { return currentSession(client, chainId)?.address } catch { return undefined }
 }
 
+// WC events can arrive after pageshow, or while the browser stays in the
+// foreground. Never trust an address from an event: re-read the live namespace.
+export function observeKeplrMobileSession(
+  wallet: ChainWalletBase, chainId: string, refresh: () => void, revoked: () => void
+) {
+  const client = adapter(wallet)
+  const relay = client?.signClient
+  if (!client || !relay?.on || !relay.off) return
+  let topic: string | undefined
+  try { topic = currentSession(client, chainId)?.session.topic } catch { return }
+  if (!topic) return
+  let active = true
+  const reconcile: SessionListener = event => {
+    if (event.topic !== topic) return
+    queueMicrotask(() => {
+      if (active && client.signClient === relay) refresh()
+    })
+  }
+  const end: SessionListener = event => {
+    if (event.topic !== topic || !active || client.signClient !== relay) return
+    active = false
+    revoked()
+  }
+  relay.on("session_update", reconcile)
+  relay.on("session_event", reconcile)
+  relay.on("session_delete", end)
+  relay.on("session_expire", end)
+  return () => {
+    active = false
+    relay.off?.("session_update", reconcile)
+    relay.off?.("session_event", reconcile)
+    relay.off?.("session_delete", end)
+    relay.off?.("session_expire", end)
+  }
+}
+
 export async function restoreKeplrMobileAddress(wallet: ChainWalletBase, chainId: string, stillOwned: () => boolean) {
   const client = adapter(wallet)
   if (!client || !stillOwned()) return
@@ -76,6 +118,11 @@ export async function connectKeplrMobile(wallet: ChainWalletBase, chainId: strin
   connecting.add(identity)
   try {
     const client = adapter(wallet)
+    // A manual tap can arrive while the remembered session is opening its
+    // relay. Starting a second SDK client here can lose the first approval.
+    const pending = client && initializing.get(client)
+    if (pending) await pending
+    if (!stillOwned()) throw new Error("Connection request is no longer active.")
     // Passive restoration only opened the relay. Prepare the deep link now
     // (and only now) if this explicit request needs a fresh pairing.
     if (client?.signClient && client.isMobile && !client.redirectHref && !currentSession(client, chainId)) await client.initAppUrl?.()

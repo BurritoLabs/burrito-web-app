@@ -34,6 +34,7 @@ import { getKeplrConnectionErrorMessage } from "./keplrConnectionErrors"
 import { publishSigningSelection } from "./signingSelection"
 import { canRetryWalletRecovery } from "./walletRecoveryRetry"
 import {
+  forgetStoredWalletConnectorId,
   forgetStoredWalletSession,
   getStoredWalletConnectorId,
   isWalletManualDisconnectStored,
@@ -44,7 +45,9 @@ import {
   isWalletInitializationError,
   runWithWalletInitializationRetry
 } from "./walletInitialization"
-import { connectKeplrMobile, liveKeplrMobileAddress, restoreKeplrMobileAddress } from "./keplrMobileSession"
+import {
+  connectKeplrMobile, liveKeplrMobileAddress, observeKeplrMobileSession, restoreKeplrMobileAddress
+} from "./keplrMobileSession"
 const MOBILE_ACCOUNT_HYDRATION_DELAYS_MS = [250, 1000, 2500, 5000] as const
 const AUTO_RECONNECT_RETRY_COOLDOWN_MS = 15_000
 
@@ -293,43 +296,30 @@ export const WalletProvider = ({
   )
 
   const ensureCosmosWalletSession = useCallback(
-    async (
-      id: keyof typeof COSMOS_CONNECTOR_CONFIGS,
-      wallet: ChainWalletBase,
-      options?: { forceConnect?: boolean }
-    ) => {
+    async (id: keyof typeof COSMOS_CONNECTOR_CONFIGS, wallet: ChainWalletBase) => {
       const attempt = connectionAttemptRef.current
       if (!ownsConnectionAttempt(id, attempt)) {
         throw new Error("Wallet connection changed. Connect again before continuing.")
       }
-      const isMobileWallet = COSMOS_CONNECTOR_CONFIGS[id].type === "mobile"
-      const shouldForceConnect = Boolean(options?.forceConnect && isMobileWallet)
-
-      if (shouldForceConnect) {
-        wallet.offlineSigner = undefined
+      if (id === "keplr-mobile") {
+        // A passive WC restore does not populate Cosmos Kit's account. Calling
+        // update({connect:false}) here still invokes enable(), and connect()
+        // can trigger another approval. Only the Connect button may do that.
+        if (!accountAddressRef.current || getActiveAppChainKey() !== chainKey ||
+            liveKeplrMobileAddress(wallet, chain.chainId) !== accountAddressRef.current) {
+          throw new Error("Keplr session changed. Reconnect and review the transaction again.")
+        }
+        return
       }
-
-      if (wallet.isWalletDisconnected || shouldForceConnect) {
-        await wallet.connect(false)
-      } else if (!wallet.address) {
-        await wallet.update({ connect: false })
-      }
-
-      if (!wallet.address && isMobileWallet) {
-        wallet.offlineSigner = undefined
-        await wallet.connect(false)
-      }
-
-      await waitForWalletAddress(wallet, isMobileWallet ? 12 : 8, 200)
-      if (!wallet.address) {
-        throw new Error(`${COSMOS_CONNECTOR_CONFIGS[id].label} account unavailable`)
-      }
-
+      if (wallet.isWalletDisconnected) await wallet.connect(false)
+      else if (!wallet.address) await wallet.update({ connect: false })
+      await waitForWalletAddress(wallet, 8, 200)
+      if (!wallet.address) throw new Error(`${COSMOS_CONNECTOR_CONFIGS[id].label} account unavailable`)
       if (!syncCosmosWalletAccount(id, wallet, attempt)) {
         throw new Error("Wallet connection changed. Connect again before continuing.")
       }
     },
-    [ownsConnectionAttempt, syncCosmosWalletAccount]
+    [chain.chainId, chainKey, ownsConnectionAttempt, syncCosmosWalletAccount]
   )
 
   const runWithCosmosWalletSessionRetry = useCallback(
@@ -346,102 +336,59 @@ export const WalletProvider = ({
 
       return runWithWalletInitializationRetry(operation, async () => {
         wallet.offlineSigner = undefined
-        await ensureCosmosWalletSession(id, wallet, { forceConnect: true })
+        await ensureCosmosWalletSession(id, wallet)
       })
     },
     [ensureCosmosWalletSession]
   )
 
   const hydrateMobileWalletSession = useCallback(
-    async (
-      id: keyof typeof COSMOS_CONNECTOR_CONFIGS,
-      options?: { allowWalletOpen?: boolean; warmSigner?: boolean }
-    ) => {
+    async (id: keyof typeof COSMOS_CONNECTOR_CONFIGS) => {
       const attempt = connectionAttemptRef.current
-      if (!ownsConnectionAttempt(id, attempt)) return false
-      if (COSMOS_CONNECTOR_CONFIGS[id].type !== "mobile" || desktopKeplrAvailable) {
-        return false
-      }
-
-      const wallet =
-        getCosmosWallet(id, { preferConnected: true }) ?? getCosmosWallet(id)
-      if (!wallet || wallet.isWalletNotExist) {
-        return false
-      }
-
       const stillOwned = () => ownsConnectionAttempt(id, attempt) &&
         getActiveAppChainKey() === chainKey && !pendingConnectorRef.current
-      if (!stillOwned()) return false
+      if (id !== "keplr-mobile" || desktopKeplrAvailable || !stillOwned()) return false
+      const wallet = getCosmosWallet(id)
+      if (!wallet || wallet.isWalletNotExist) return false
       try {
         const liveAddress = await restoreKeplrMobileAddress(wallet, chain.chainId, stillOwned)
         if (!stillOwned()) return false
-        if (!options?.allowWalletOpen) {
-          if (liveAddress) return syncCosmosWalletAccount(id, wallet, attempt, liveAddress)
-          if (accountAddressRef.current && connectorIdRef.current === id) {
-            setAccount(undefined)
-            setStatus("disconnected")
-          }
-          return false
+        if (liveAddress) return syncCosmosWalletAccount(id, wallet, attempt, liveAddress)
+        if (accountAddressRef.current && connectorIdRef.current === id) {
+          setAccount(undefined)
+          setStatus("disconnected")
         }
-        if (liveAddress) {
-          await wallet.update({ connect: false })
-        } else {
-          await ensureCosmosWalletSession(id, wallet, { forceConnect: true })
-        }
-        await waitForWalletAddress(wallet, 8, 150)
-        if (!wallet.address && options?.allowWalletOpen) {
-          await wallet.connect(false)
-          await waitForWalletAddress(wallet, 8, 150)
-        }
-        if (!wallet.address) {
-          return false
-        }
-
-        if (!syncCosmosWalletAccount(id, wallet, attempt)) return false
-
-        if (options?.allowWalletOpen && options?.warmSigner) {
-          try {
-            wallet.offlineSigner = undefined
-            await wallet.initOfflineSigner("amino")
-          } catch (warmError) {
-            if (!isWalletInitializationError(warmError)) {
-              // Interactive signer warm-up is only a latency optimization.
-            } else {
-              try {
-                wallet.offlineSigner = undefined
-                await ensureCosmosWalletSession(id, wallet, {
-                  forceConnect: true
-                })
-                await waitForWalletAddress(wallet, 12, 200)
-                if (!wallet.address) {
-                  return false
-                }
-                if (!syncCosmosWalletAccount(id, wallet, attempt)) return false
-                await wallet.initOfflineSigner("amino")
-              } catch (retryError) {
-                if (isWalletInitializationError(retryError)) {
-                  return false
-                }
-              }
-            }
-          }
-        }
-
-        return true
+        return false
       } catch {
         return false
       }
     },
-    [
-      chain.chainId,
-      chainKey,
-      desktopKeplrAvailable,
-      ensureCosmosWalletSession,
-      getCosmosWallet,
-      ownsConnectionAttempt,
-      syncCosmosWalletAccount
-    ]
+    [chain.chainId, chainKey, desktopKeplrAvailable, getCosmosWallet,
+      ownsConnectionAttempt, syncCosmosWalletAccount]
   )
+
+  useEffect(() => {
+    if (connectorId !== "keplr-mobile" || !account?.address || status !== "connected") return
+    const wallet = getCosmosWallet(connectorId)
+    if (!wallet) return
+    const attempt = connectionAttemptRef.current
+    const current = () => ownsConnectionAttempt(connectorId, attempt) &&
+      getActiveAppChainKey() === chainKey && !pendingConnectorRef.current
+    return observeKeplrMobileSession(wallet, chain.chainId, () => {
+      if (current()) void hydrateMobileWalletSession(connectorId)
+    }, () => {
+      if (!current()) return
+      connectionAttemptRef.current++
+      selectedConnectorRef.current = undefined
+      if (getStoredWalletConnectorId() === connectorId) forgetStoredWalletConnectorId()
+      setStoredAutoConnectId(undefined)
+      setConnectorId(undefined)
+      setAccount(undefined)
+      setStatus("disconnected")
+      setError("Keplr session ended. Connect again to continue.")
+    })
+  }, [account?.address, chain.chainId, chainKey, connectorId, getCosmosWallet,
+    hydrateMobileWalletSession, ownsConnectionAttempt, status])
 
   const getCosmosConnector = useCallback(
     (id: keyof typeof COSMOS_CONNECTOR_CONFIGS): WalletConnector => {
@@ -836,16 +783,7 @@ export const WalletProvider = ({
           )
         }
 
-        if (COSMOS_CONNECTOR_CONFIGS[activeConnectorId].type === "mobile") {
-          const hydrated = await hydrateMobileWalletSession(activeConnectorId, {
-            allowWalletOpen: true,
-            warmSigner: true
-          })
-          if (!hydrated) {
-            throw new Error("Wallet not sync")
-          }
-        }
-
+        const expectedAddress = accountAddressRef.current
         const signer =
           COSMOS_CONNECTOR_CONFIGS[activeConnectorId].type === "mobile"
             ? (await getCosmosAminoOfflineSigner(activeConnectorId)) ??
@@ -854,6 +792,12 @@ export const WalletProvider = ({
         const signerAddress = await getOfflineSignerAddress(signer)
         if (!ownsConnectionAttempt(activeConnectorId, attempt) ||
           getActiveAppChainKey() !== chainKey) return false
+        if (activeConnectorId === "keplr-mobile" && (
+          signerAddress !== expectedAddress || accountAddressRef.current !== expectedAddress ||
+          liveKeplrMobileAddress(wallet, chain.chainId) !== expectedAddress
+        )) {
+          throw new Error("Keplr account changed. Check the active account and review the transaction again.")
+        }
         const nextAccount = {
           address: signerAddress,
           name: wallet.username || wallet.walletPrettyName
@@ -886,12 +830,12 @@ export const WalletProvider = ({
       setWalletPreparingForTx(false)
     }
   }, [
+    chain.chainId,
     chainKey,
     desktopKeplrAvailable,
     getCosmosAminoOfflineSigner,
     getCosmosOfflineSigner,
     getCosmosWallet,
-    hydrateMobileWalletSession,
     ownsConnectionAttempt,
   ])
 

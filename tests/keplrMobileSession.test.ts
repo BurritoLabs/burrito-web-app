@@ -1,6 +1,6 @@
 import type { ChainWalletBase } from "@cosmos-kit/core"
 import { describe, expect, it, vi } from "vitest"
-import { connectKeplrMobile, restoreKeplrMobileAddress } from "../src/app/wallet/keplrMobileSession"
+import { connectKeplrMobile, observeKeplrMobileSession, restoreKeplrMobileAddress } from "../src/app/wallet/keplrMobileSession"
 
 const chain = "columbus-5"
 const expires = Math.floor(Date.now() / 1000) + 10000
@@ -50,6 +50,43 @@ describe("Keplr Mobile restoration and connection", () => {
     owned=false
     expect(await pending).toBeUndefined()
     expect(client.initKeplrWCClient).not.toHaveBeenCalled()
+  })
+  it("a tap during auto-restore shares the relay initialization and respects cancellation", async () => {
+    let release!: () => void
+    let owned = true
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const { client, wallet } = store()
+    client.initSignClient.mockImplementationOnce(async () => {
+      await gate
+      client.signClient = { session: { getAll: () => [] } }
+    })
+    const restoring = restoreKeplrMobileAddress(wallet, chain, () => owned)
+    const explicit = connectKeplrMobile(wallet, chain, () => owned)
+    const cancelled = expect(explicit).rejects.toThrow("no longer active")
+    owned = false
+    release()
+    await Promise.all([restoring, cancelled])
+    expect(client.initSignClient).toHaveBeenCalledTimes(1)
+    expect(wallet.connect).not.toHaveBeenCalled()
+    expect(client.initAppUrl).not.toHaveBeenCalled()
+  })
+  it("an expired session invalidates queued updates and removes all relay listeners on cleanup", async () => {
+    const emitter = new EventTarget()
+    const { client, wallet } = store()
+    await restoreKeplrMobileAddress(wallet, chain, () => true)
+    const off = vi.fn(emitter.removeEventListener.bind(emitter))
+    Object.assign(client.signClient!, { on: emitter.addEventListener.bind(emitter), off })
+    const update = vi.fn()
+    const end = vi.fn()
+    const stop = observeKeplrMobileSession(wallet, chain, update, end)
+    for (const name of ["session_update", "session_expire", "session_delete"]) {
+      emitter.dispatchEvent(Object.assign(new Event(name), { topic: live.topic }))
+    }
+    await Promise.resolve()
+    expect(end).toHaveBeenCalledTimes(1)
+    expect(update).not.toHaveBeenCalled()
+    stop?.()
+    expect(off).toHaveBeenCalledTimes(4)
   })
   it("keeps a single pending SDK request and detects a resolved but rejected SDK state", async () => {
     let resolve!: () => void
