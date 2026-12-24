@@ -138,7 +138,7 @@ const buildActiveBalanceCacheKey = (address: string, chainId: string) =>
     .trim()
     .toLowerCase()}:${chainId}`
 
-const loadActiveBalanceContracts = (
+export const loadActiveBalanceContracts = (
   address: string | undefined,
   chainId: string
 ) => {

@@ -16,6 +16,7 @@ import { getSwapDexes } from "../../app/data/dexFactories"
 import {
   fetchCw20Balance,
   getCachedCw20ContractBalances,
+  loadActiveBalanceContracts,
   useCw20Balances
 } from "../../app/data/cw20"
 import { fetchWithEndpointFallback } from "../../app/data/endpointFallback"
@@ -43,7 +44,9 @@ import {
   resolveSafeDisplaySymbol
 } from "../../app/utils/assetIdentity"
 import { getAssetProvenanceLabel } from "../../app/utils/assetProvenance"
+import { readAssetDecimals, resolveNativeMarketDecimals } from "../../app/data/assetPrecision"
 import {
+  formatSwapRate,
   fromMicroAmount,
   parseBigInt,
   sanitizeAmount,
@@ -672,6 +675,7 @@ const SwapPanel = ({
         name: native.coinDenom,
         denom: native.coinMinimalDenom,
         decimals: native.coinDecimals,
+        decimalsVerified: true,
         iconCandidates: buildNativeIconCandidates(
           native.coinMinimalDenom,
           native.coinDenom
@@ -686,6 +690,7 @@ const SwapPanel = ({
         name: CLASSIC_DENOMS.ustc.coinDenom,
         denom: CLASSIC_DENOMS.ustc.coinMinimalDenom,
         decimals: CLASSIC_DENOMS.ustc.coinDecimals,
+        decimalsVerified: true,
         iconCandidates: buildNativeIconCandidates(
           CLASSIC_DENOMS.ustc.coinMinimalDenom,
           CLASSIC_DENOMS.ustc.coinDenom
@@ -707,7 +712,7 @@ const SwapPanel = ({
   )
   const [amountIn, setAmountIn] = useState("")
   const [slippageBps, setSlippageBps] = useState<bigint>(DEFAULT_SLIPPAGE_BPS)
-  const [quotes, setQuotes] = useState<DexQuote[]>([])
+  const [receivedQuotes, setQuotes] = useState<DexQuote[]>([])
   const [selectedDexId, setSelectedDexId] = useState<DexId>()
   const [quoteLoading, setQuoteLoading] = useState(false)
   const [quoteError, setQuoteError] = useState<string>()
@@ -815,17 +820,24 @@ const SwapPanel = ({
     () => tradableNativeDenoms.filter((denom) => !denom.startsWith("ibc/")),
     [tradableNativeDenoms]
   )
-  const tradableIbcDenoms = useMemo(
-    () => tradableNativeDenoms.filter((denom) => denom.startsWith("ibc/")),
-    [tradableNativeDenoms]
-  )
-
+  const selectedIbcDenoms = useMemo(() => [fromAssetId, toAssetId]
+    .filter(id => id.startsWith("native:ibc/"))
+    .map(id => id.slice("native:".length)).filter(isSafeNativeDenom), [fromAssetId, toAssetId])
+  const selectedContracts = useMemo(() => [fromAssetId, toAssetId]
+    .filter(id => id.startsWith("cw20:"))
+    .map(id => id.slice("cw20:".length).toLowerCase()).filter(isTerraAddress), [fromAssetId, toAssetId])
+  const directoryContracts = useMemo(() => Array.from(tradableCw20Set), [tradableCw20Set])
+  const pickerHoldings = useMemo(() => pickerTarget
+    ? loadActiveBalanceContracts(accountAddress, chain.chainId).filter(id => tradableCw20Set.has(id))
+    : [], [accountAddress, chain.chainId, pickerTarget, tradableCw20Set])
+  const verifyContracts = useMemo(() => [...selectedContracts, ...pickerHoldings],
+    [selectedContracts, pickerHoldings])
   const { data: cw20Whitelist = {} } = useResolvedCw20Whitelist(
-    Array.from(tradableCw20Set)
+    directoryContracts, { verifyContracts, skipMarketing: true }
   )
   const { data: nativeWhitelist = {} } =
     useResolvedNativeWhitelist(tradableBankDenoms)
-  const { data: ibcWhitelist = {} } = useResolvedIbcWhitelist(tradableIbcDenoms)
+  const { data: ibcWhitelist = {} } = useResolvedIbcWhitelist(selectedIbcDenoms)
 
   const overrideCw20Whitelist = useMemo<Record<string, Cw20Token>>(() => {
     const records: Record<string, Cw20Token> = {}
@@ -837,7 +849,7 @@ const SwapPanel = ({
         token: contract,
         symbol: asset.symbol || contract.slice(0, 6).toUpperCase(),
         name: asset.name || asset.symbol || contract,
-        decimals: asset.decimals ?? 6,
+        decimals: readAssetDecimals(asset.decimals),
         icon: asset.iconCandidates?.[0]
       }
     })
@@ -849,12 +861,20 @@ const SwapPanel = ({
   )
 
   const swapCw20Whitelist = useMemo(
-    () => ({ ...cw20Whitelist, ...overrideCw20Whitelist }),
-    [cw20Whitelist, overrideCw20Whitelist]
+    () => {
+      const tokens = { ...overrideCw20Whitelist, ...cw20Whitelist }
+      // Keep contracts absent from the registry searchable by address.
+      for (const contract of directoryContracts) {
+        tokens[contract] ??= { token: contract, symbol: "CW20-" + contract.slice(6, 12).toUpperCase() }
+      }
+      return tokens
+    },
+    [cw20Whitelist, overrideCw20Whitelist, directoryContracts]
   )
 
   const dexNativeAssets = useMemo<SwapAsset[]>(() => {
     return tradableNativeDenoms.map((denom) => {
+      const decimals = resolveNativeMarketDecimals(denom, nativeWhitelist, ibcWhitelist)
       if (denom.startsWith("ibc/")) {
         const hash = denom.slice(4).toUpperCase()
         const token = ibcWhitelist[hash]
@@ -872,7 +892,8 @@ const SwapPanel = ({
           symbol,
           name: resolveSafeDisplayName(token?.name, symbol),
           denom,
-          decimals: token?.decimals ?? 6,
+          decimals: decimals ?? 0,
+          decimalsVerified: decimals !== undefined,
           provenanceLabel: token?.provenanceLabel,
           originChainId: token?.originChainId,
           issuer: token?.issuer,
@@ -903,7 +924,8 @@ const SwapPanel = ({
         symbol: identity.symbol,
         name: identity.name,
         denom,
-        decimals: token?.decimals ?? 6,
+        decimals: decimals ?? 0,
+        decimalsVerified: decimals !== undefined,
         iconCandidates: buildClassicNativeIconCandidates({
           denom,
           symbol: identity.symbol,
@@ -932,7 +954,8 @@ const SwapPanel = ({
           symbol,
           name: asset.name || symbol,
           denom,
-          decimals: asset.decimals ?? 6,
+          decimals: readAssetDecimals(asset.decimals) ?? 0,
+          decimalsVerified: readAssetDecimals(asset.decimals) !== undefined,
           iconCandidates:
             asset.iconCandidates && asset.iconCandidates.length > 0
               ? asset.iconCandidates
@@ -955,7 +978,6 @@ const SwapPanel = ({
         ...asset,
         symbol: override.symbol ?? asset.symbol,
         name: override.name ?? asset.name,
-        decimals: asset.type === "cw20" ? asset.decimals : (override.decimals ?? asset.decimals),
         iconCandidates:
           override.iconCandidates && override.iconCandidates.length > 0
             ? override.iconCandidates
@@ -975,14 +997,14 @@ const SwapPanel = ({
 
     const cw20Rows = Object.entries(swapCw20Whitelist)
       .map(([contract, token]) => {
-        const decimals = Number(token.decimals ?? 6)
+        const decimals = readAssetDecimals(token.decimals)
         return applyOverride({
           id: asCw20Id(contract),
           type: "cw20" as const,
           symbol: token.symbol || token.name || contract.slice(0, 6).toUpperCase(),
           name: token.name || token.symbol || contract,
-          decimals: Number.isFinite(decimals) ? decimals : 6,
-          decimalsVerified: token.decimalsVerified,
+          decimals: decimals ?? 0,
+          decimalsVerified: decimals !== undefined && token.decimalsVerified === true,
           contract,
           provenanceLabel: token.provenanceLabel,
           originChainId: token.originChainId,
@@ -1014,10 +1036,12 @@ const SwapPanel = ({
     tradableCw20Set
   ])
 
-  const shouldLoadPickerBalances = Boolean(pickerTarget)
+  const pickerWhitelist = useMemo(() => pickerTarget
+    ? Object.fromEntries(pickerHoldings.map(contract => [contract, swapCw20Whitelist[contract]]))
+    : undefined, [pickerHoldings, pickerTarget, swapCw20Whitelist])
   const { data: cw20Balances = [] } = useCw20Balances(
     accountAddress,
-    shouldLoadPickerBalances ? swapCw20Whitelist : undefined,
+    pickerWhitelist,
     { forceContracts: overrideCw20Contracts }
   )
 
@@ -1156,9 +1180,11 @@ const SwapPanel = ({
     ]
   )
 
+  const unitsReady = Boolean(fromAsset.decimalsVerified && toAsset.decimalsVerified &&
+    fromAsset.id === fromAssetId && toAsset.id === toAssetId && fromAsset.id !== toAsset.id)
   const amountInMicro = useMemo(
-    () => toMicroAmount(amountIn, fromAsset.decimals),
-    [amountIn, fromAsset.decimals]
+    () => unitsReady ? toMicroAmount(amountIn, fromAsset.decimals) : 0n,
+    [amountIn, fromAsset.decimals, unitsReady]
   )
   const autoDistributionSupported =
     fromAsset.type === "native" &&
@@ -1182,7 +1208,6 @@ const SwapPanel = ({
     enabled: Boolean(accountAddress),
     initialData: cachedNativeBalances?.data,
     initialDataUpdatedAt: cachedNativeBalances?.updatedAt,
-    placeholderData: (previousData) => previousData,
     staleTime: 15_000,
     refetchInterval: 20_000
   })
@@ -1228,7 +1253,6 @@ const SwapPanel = ({
     enabled: Boolean(accountAddress && focusedCw20Contracts.length),
     initialData: cachedFocusedCw20Balances?.data,
     initialDataUpdatedAt: cachedFocusedCw20Balances?.updatedAt,
-    placeholderData: (previousData) => previousData,
     staleTime: 60_000,
     refetchOnMount: false
   })
@@ -1276,6 +1300,15 @@ const SwapPanel = ({
   const insufficientBalance = amountInMicro > 0n && amountInMicro > fromBalanceMicro
   const invalidSwapAmount = amountInMicro > 0n && swapAmountMicro <= 0n
 
+  // Don't display or submit an earlier quote while the next input is debouncing.
+  const quotes = useMemo(() => !unitsReady || swapAmountMicro <= 0n ? [] :
+    receivedQuotes.filter(({ hops }) => {
+      const first = hops[0]
+      const last = hops.at(-1)
+      return first?.amountIn === swapAmountMicro && first.offerAsset.id === fromAsset.id &&
+        first.offerAsset.decimals === fromAsset.decimals && last?.askAsset.id === toAsset.id &&
+        last.askAsset.decimals === toAsset.decimals
+    }), [unitsReady, receivedQuotes, swapAmountMicro, fromAsset, toAsset])
   const bestQuote = useMemo(() => {
     if (!quotes.length) return undefined
     return [...quotes].sort((a, b) =>
@@ -1316,6 +1349,7 @@ const SwapPanel = ({
   )
 
   const quotePlaceholderText = useMemo(() => {
+    if (!unitsReady) return "Token units not verified. Quotes and swaps are paused. Try another token or refresh."
     if (!hasAmountInput) {
       return isPairOnly
         ? "Enter amount to preview this pool quote."
@@ -1329,7 +1363,7 @@ const SwapPanel = ({
     return isPairOnly
       ? "Pool quote will appear here once available."
       : "Route details will appear here once a quote is available."
-  }, [chain.name, hasAmountInput, isPairOnly, previewPending])
+  }, [chain.name, hasAmountInput, isPairOnly, previewPending, unitsReady])
 
   const amountInDensity = useMemo(() => getAmountDensity(amountIn), [amountIn])
   const toAmountDensity = useMemo(() => getAmountDensity(toAmountDisplay), [toAmountDisplay])
@@ -1349,10 +1383,9 @@ const SwapPanel = ({
 
   const rateDisplay = useMemo(() => {
     if (!selectedQuote || amountInMicro <= 0n) return "--"
-    const rate = Number(selectedQuote.returnAmount) / Number(amountInMicro)
-    if (!Number.isFinite(rate) || rate <= 0) return "--"
-    return `1 ${fromAsset.symbol} ≈ ${rate.toFixed(6)} ${toAsset.symbol}`
-  }, [amountInMicro, fromAsset.symbol, selectedQuote, toAsset.symbol])
+    const rate = formatSwapRate(amountInMicro, selectedQuote.returnAmount, fromAsset.decimals, toAsset.decimals)
+    return `1 ${fromAsset.symbol} ≈ ${rate} ${toAsset.symbol}`
+  }, [amountInMicro, fromAsset, selectedQuote, toAsset])
 
   const priceImpactDisplay = useMemo(() => {
     if (isPairOnly && selectedQuote) return "Current pool"
@@ -1750,10 +1783,7 @@ const SwapPanel = ({
       setSubmitError(`Insufficient ${fromAsset.symbol} balance.`)
       return
     }
-    if (
-      (fromAsset.type === "cw20" && !fromAsset.decimalsVerified) ||
-      (toAsset.type === "cw20" && !toAsset.decimalsVerified)
-    ) {
+    if (!unitsReady) {
       setSubmitError("Token decimals could not be verified on-chain. Refresh the page and try again.")
       return
     }
@@ -1867,6 +1897,7 @@ const SwapPanel = ({
                   <button
                     className={styles.maxButton}
                     type="button"
+                    disabled={!fromAsset.decimalsVerified}
                     onClick={() =>
                       setAmountIn(fromMicroAmount(fromBalanceMicro, fromAsset.decimals))
                     }
@@ -1915,7 +1946,7 @@ const SwapPanel = ({
                 <div className={styles.fieldFooter}>
                   <span>
                     Balance:{" "}
-                    {formatTokenAmount(
+                    {!fromAsset.decimalsVerified ? "--" : formatTokenAmount(
                       fromBalanceMicro.toString(),
                       fromAsset.decimals,
                       6
@@ -2025,7 +2056,7 @@ const SwapPanel = ({
                 <div className={styles.fieldFooter}>
                   <span>
                     Balance:{" "}
-                    {formatTokenAmount(
+                    {!toAsset.decimalsVerified ? "--" : formatTokenAmount(
                       toBalanceMicro.toString(),
                       toAsset.decimals,
                       6
@@ -2219,6 +2250,7 @@ const SwapPanel = ({
                 onClick={handleSubmit}
                 disabled={
                   submitLoading ||
+                  !unitsReady ||
                   quoteLoading ||
                   !selectedQuote ||
                   amountInMicro <= 0n ||

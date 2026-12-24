@@ -12,6 +12,7 @@ type SwapPickerAsset = {
   symbol: string
   name: string
   decimals: number
+  decimalsVerified?: boolean
   iconCandidates: string[]
   provenanceLabel?: string
   originChainId?: string
@@ -105,7 +106,7 @@ const SwapAssetPickerModal = ({
                     <small>
                       {asset.name !== asset.symbol ? `${asset.name} · ` : ""}
                       {formatAssetIdentity(asset, provenance)} · Balance{" "}
-                      {formatTokenAmount(
+                      {!asset.decimalsVerified ? "--" : formatTokenAmount(
                         (assetBalanceMap.get(asset.id) ?? 0n).toString(),
                         asset.decimals,
                         6

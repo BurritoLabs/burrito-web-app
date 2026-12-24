@@ -525,7 +525,7 @@ const mergeCw20TokenMetadata = ({
       (Number.isFinite(onChain?.decimals)
         ? onChain?.decimals
         : (localOverride?.decimals ?? fallback?.decimals ?? 6)),
-    decimalsVerified: Number.isInteger(onChain?.decimals)
+    decimalsVerified: readAssetDecimals(onChain?.decimals) !== undefined
   }
 }
 
@@ -1109,7 +1109,10 @@ export const fetchCw20TokenInfos = async (
         const info = payload.data
         const symbol = info?.symbol?.trim()
         const name = info?.name?.trim()
-        const parsedDecimals = Number(info?.decimals)
+        const rawDecimals = info?.decimals
+        const parsedDecimals = readAssetDecimals(
+          typeof rawDecimals === "string" && /^\d+$/.test(rawDecimals) ? Number(rawDecimals) : rawDecimals
+        )
         let icon: string | undefined
         const hasUsableFallbackIcon = Boolean(
           (sanitizeAssetIconUrl(fallbackWithFinder[contract]?.icon) !== "/system/cw20.svg" &&
@@ -1167,7 +1170,10 @@ export const fetchCw20TokenInfos = async (
   return results
 }
 
-export const useResolvedCw20Whitelist = (contracts?: string[], { skipMarketing = false } = {}) => {
+export const useResolvedCw20Whitelist = (
+  contracts?: string[],
+  { skipMarketing = false, verifyContracts }: { skipMarketing?: boolean; verifyContracts?: string[] } = {}
+) => {
   const scope = getAssetChainScope()
   const tokenQuery = useCw20Whitelist()
   const contractsQuery = useCw20Contracts()
@@ -1218,11 +1224,15 @@ export const useResolvedCw20Whitelist = (contracts?: string[], { skipMarketing =
     [base, finderQuery.data]
   )
 
+  // Swap can browse the full directory without querying every contract on page load.
+  const verificationTargets = useMemo(() => verifyContracts
+    ? normalized.filter(contract => verifyContracts.includes(contract))
+    : normalized, [normalized, verifyContracts])
   const resolvedQuery = useQuery({
-    queryKey: ["terra-assets", "cw20-verified", scope.chainId, normalized.join(","), skipMarketing],
+    queryKey: ["terra-assets", "cw20-verified", scope.chainId, verificationTargets.join(","), skipMarketing],
     queryFn: () =>
-      fetchCw20TokenInfos(normalized, verificationBase, scope, { skipFinder: true, skipMarketing }),
-    enabled: normalized.length > 0 && finderQuery.isFetched,
+      fetchCw20TokenInfos(verificationTargets, verificationBase, scope, { skipFinder: true, skipMarketing }),
+    enabled: verificationTargets.length > 0 && finderQuery.isFetched,
     staleTime: 24 * 60 * 60 * 1000
   })
 
