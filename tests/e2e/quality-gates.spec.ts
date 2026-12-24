@@ -213,19 +213,48 @@ for (const theme of themes) {
 test("market cards keep a loaded local fallback under remote asset logos", async ({
   page
 }) => {
-  await page.goto("/market")
-  await expect(page.getByRole("heading", { name: "Market" })).toBeVisible()
-  const fallbacks = page.locator('main article img[alt=""]')
-  await expect(fallbacks.first()).toBeVisible()
-  const fallbackState = await fallbacks.evaluateAll((images) =>
-    images.map((image) => ({
-      loaded: image instanceof HTMLImageElement && image.naturalWidth > 0,
-      src: image.getAttribute("src") ?? ""
-    }))
-  )
-  expect(fallbackState.length).toBeGreaterThan(0)
-  expect(fallbackState.every((image) => image.src.startsWith("/system/"))).toBe(true)
-  expect(fallbackState.every((image) => image.loaded)).toBe(true)
+  // Hold remote logos in flight: a real DNS failure can promote the local
+  // fallback to the primary image between two independent DOM reads.
+  const hold = Promise.withResolvers<void>()
+  let remoteRequests = 0
+  await page.route("**/*", async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.hostname === "127.0.0.1" && !/^\/(burrito-api|coingecko|keybase|__registry-test|market\/index)/.test(url.pathname)) {
+      return route.continue()
+    }
+    const token = "terra1dut9t6cglr2ns2gherm7dtwk3u05xtz0gqan8a7j0ehtkqkdefws7g20e4"
+    if (url.pathname.endsWith("/market/index")) return route.fulfill({ json: {
+      chainId: "columbus-5", pairs: [{
+        pair: "terra1m6ywlgn6wrjuagcmmezzz2a029gtldhey5k552", dexId: "astroport", type: "xyk",
+        poolAssets: [{ id: "cw20:" + token, amount: "1000000000" }, { id: "native:uluna", amount: "80000000000" }],
+        assets: [token, "uluna"]
+      }]
+    } })
+    if (url.pathname.endsWith("/cw20/tokens.json")) return route.fulfill({ json: {
+      classic: { [token]: { token, symbol: "LOGO", name: "Test logo", decimals: 6, icon: "https://icons.invalid/test.png" } }
+    } })
+    if (url.hostname === "icons.invalid" && request.resourceType() === "image") {
+      remoteRequests++
+      await hold.promise
+      return route.abort()
+    }
+    return route.fulfill({ json: {} })
+  })
+  try {
+    await page.goto("/market", { waitUntil: "domcontentloaded" })
+    await expect(page.getByRole("heading", { name: "Market" })).toBeVisible()
+    await expect.poll(() => remoteRequests).toBeGreaterThan(0)
+    const fallbacks = page.locator('main article img[alt=""]')
+    await expect(fallbacks.first()).toBeVisible()
+    await expect.poll(() => fallbacks.evaluateAll(images => images.length > 0 &&
+      images.every(image => image instanceof HTMLImageElement && image.complete &&
+        image.naturalWidth > 0 && image.getAttribute("src")?.startsWith("/system/")) &&
+      images.some(image => image.nextElementSibling?.matches('img[src^="https://"]'))
+    )).toBe(true)
+  } finally {
+    hold.resolve()
+  }
 })
 
 test("mobile wallet runtime stays deferred until the connect flow begins", async ({
