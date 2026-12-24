@@ -29,4 +29,21 @@ describe("receipt lookup is read-only and requires evidence of inclusion", () =>
     expect(await lookupReceipt({ ...pointer, hash: undefined })).toBeUndefined()
     expect(read).not.toHaveBeenCalled()
   })
+  it.each(["request", "body"])("falls back even when the %s ignores abort", async stage => {
+    vi.useFakeTimers()
+    try {
+      const stalled = new Promise<never>(() => {})
+      const read = vi.fn().mockImplementationOnce(() =>
+        stage === "request" ? stalled : Promise.resolve({ ok: true, json: () => stalled }))
+        .mockResolvedValueOnce(reply({ txhash: hash, height: "42", code: 0 }))
+      vi.stubGlobal("fetch", read)
+      const done = vi.fn()
+      const job = lookupReceipt(pointer).then(done)
+      await vi.advanceTimersByTimeAsync(4100)
+      expect(done).toHaveBeenCalledExactlyOnceWith({ code: 0 })
+      await job
+      expect(read.mock.calls.map(c => c[1].method)).toEqual(["GET", "GET"])
+      expect(read.mock.calls[0][1].signal.aborted).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
 })

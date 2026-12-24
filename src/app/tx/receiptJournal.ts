@@ -1,4 +1,5 @@
 import { CHAIN_RUNTIME_CONFIG, type SupportedChainKey } from "../config/chainConfig"
+import { withRequestDeadline } from "../data/requestDeadline"
 
 // Browsers keep same-tab recovery. A replacement native WebView has no old
 // sessionStorage, so also keep one short-lived public lookup key in localStorage.
@@ -118,18 +119,18 @@ export async function lookupReceipt(pointer: ReceiptPointer): Promise<{code: num
   const hash = normalizeTxHash(pointer.hash)
   if (!hash) return
   for (const endpoint of CHAIN_RUNTIME_CONFIG[pointer.chainKey].endpoints.lcd.slice(0, 2)) {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 4000)
     try {
-      const res = await fetch(`${endpoint}/cosmos/tx/v1beta1/txs/${hash}`, {
-        method: "GET", credentials: "omit", cache: "no-store", signal: controller.signal
-      })
-      if (!res.ok) continue
-      const tx = (await res.json())?.tx_response
+      // A suspended WebView may ignore abort even after receiving headers.
+      // Bound both phases so a stalled request cannot lock future checks.
+      const tx = await withRequestDeadline(async signal => {
+        const res = await fetch(`${endpoint}/cosmos/tx/v1beta1/txs/${hash}`, {
+          method: "GET", credentials: "omit", cache: "no-store", signal
+        })
+        return res.ok ? (await res.json())?.tx_response : undefined
+      }, { timeoutMs: 4000 })
       if (normalizeTxHash(tx?.txhash) !== hash || !/^[1-9]\d*$/.test(String(tx.height)) ||
         !Number.isSafeInteger(tx.code) || tx.code < 0) continue
       return { code: tx.code }
     } catch { /* Try the next read endpoint without resubmitting anything. */ }
-    finally { clearTimeout(timer) }
   }
 }

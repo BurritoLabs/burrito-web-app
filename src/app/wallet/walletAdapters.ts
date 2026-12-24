@@ -484,7 +484,7 @@ const getConnectorSigningClient = async (
     verifySigner: async () => {
       verifyOwner()
       if (await getSignerAddress(signer) !== signerAddress) {
-        throw new Error("Wallet account changed after approval. No transaction was sent.")
+        throw new Error("Wallet account changed before submission. No transaction was sent.")
       }
     }
   })

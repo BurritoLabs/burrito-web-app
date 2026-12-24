@@ -26,6 +26,7 @@ import {
   type ChainRuntimeConfig
 } from "../config/chainConfig"
 import { asTxConfirmationUnknown } from "../tx/broadcastOutcome"
+import { throwIfRequestAborted, withRequestDeadline } from "../data/requestDeadline"
 import { noteSignedTxForConfirmation } from "../tx/receiptJournal"
 import { runExclusiveTransaction } from "../tx/transactionQueue"
 
@@ -112,6 +113,8 @@ const unique = <T,>(items: readonly T[]) => Array.from(new Set(items))
 
 const DEFAULT_INCLUSION_TIMEOUT_MS = 60_000
 const TRANSPORT_GRACE_MS = 5_000
+const RPC_CONNECT_MS = 5_000
+const RPC_READ_MS = 6_000
 
 export const CLASSIC_SIGNING_RPC_ENDPOINTS = unique([
   CLASSIC_CHAIN.rpc,
@@ -122,6 +125,8 @@ export const getSigningRpcEndpoints = (runtime: ChainRuntimeConfig) =>
   unique([runtime.chain.rpc, ...runtime.endpoints.rpc])
 
 export const isClassicEndpointRetryableError = (error: unknown) => {
+  if (error instanceof DOMException && error.name === "TimeoutError") return true
+  if (error instanceof TypeError && error.message.toLowerCase() === "load failed") return true
   const message =
     error instanceof Error
       ? error.message
@@ -182,19 +187,23 @@ const connectClassicEndpoint = async (
   options?: ClassicClientOptions
 ): Promise<SigningStargateClient> => {
   const runtime = options?.runtime ?? CHAIN_RUNTIME_CONFIG.lunc
-  const client = await SigningStargateClient.connectWithSigner(endpoint, signer, {
-    ...getClassicClientOptions(options)
-  })
-
-  const actualChainId = await client.getChainId()
-  if (actualChainId !== runtime.chain.chainId) {
-    client.disconnect()
-    throw new Error(
-      `RPC chain mismatch. Expected ${runtime.chain.chainId}, received ${actualChainId}.`
-    )
-  }
-
-  return client
+  return withRequestDeadline(async signal => {
+    const client = await SigningStargateClient.connectWithSigner(endpoint, signer, getClassicClientOptions(options))
+    try {
+      throwIfRequestAborted(signal)
+      const actualChainId = await client.getChainId()
+      throwIfRequestAborted(signal)
+      if (actualChainId !== runtime.chain.chainId) {
+        throw new Error(
+          `RPC chain mismatch. Expected ${runtime.chain.chainId}, received ${actualChainId}.`
+        )
+      }
+      return client
+    } catch (error) {
+      client.disconnect()
+      throw error
+    }
+  }, { timeoutMs: RPC_CONNECT_MS })
 }
 
 const connectClassicEndpointWithFallback = async (
@@ -247,41 +256,26 @@ const connectClassicClientWithFallback = async (
   let endpointIndex = initial.endpointIndex
   let client = initial.client
 
-  const reconnectNext = async () => {
-    let lastError: unknown
-
-    for (let offset = 1; offset <= endpoints.length; offset += 1) {
-      const nextIndex = (endpointIndex + offset) % endpoints.length
-      try {
-        const nextClient = await connectClassicEndpoint(
-          signer,
-          endpoints[nextIndex],
-          options
-        )
-        endpointIndex = nextIndex
-        client = nextClient
-        return nextClient
-      } catch (error) {
-        lastError = error
-        if (!isClassicEndpointRetryableError(error)) {
-          throw error
-        }
-      }
-    }
-
-    throw lastError instanceof Error
-      ? lastError
-      : new Error("Classic RPC endpoint unavailable")
-  }
-
+  // Read-only work may fail over, at most once per endpoint. Never include
+  // the wallet prompt or signed bytes in a deadline or retry callback.
   const withEndpointFallback = async <T>(
     action: (activeClient: typeof client) => Promise<T>
   ) => {
     let lastError: unknown
 
+    const firstIndex = endpointIndex
     for (let attempt = 0; attempt < endpoints.length; attempt += 1) {
+      assertSigningContext()
+      options?.selection?.assertCurrent()
+      const index = (firstIndex + attempt) % endpoints.length
       try {
-        return await action(client)
+        const active = attempt === 0 ? client : await connectClassicEndpoint(signer, endpoints[index], options)
+        assertSigningContext()
+        options?.selection?.assertCurrent()
+        const result = await withRequestDeadline(() => action(active), { timeoutMs: RPC_READ_MS })
+        endpointIndex = index
+        client = active
+        return result
       } catch (error) {
         lastError = error
         if (
@@ -290,7 +284,6 @@ const connectClassicClientWithFallback = async (
         ) {
           throw error
         }
-        await reconnectNext()
       }
     }
 
@@ -329,6 +322,9 @@ const connectClassicClientWithFallback = async (
       const response = await Promise.race([write(), stalled])
       const observed = typeof response === "string" ? response : response.transactionHash
       if (observed?.toUpperCase() !== hash) throw new Error("RPC returned a different transaction ID")
+      if (typeof response !== "string" && (!Number.isSafeInteger(response.code) || response.code < 0)) {
+        throw new Error("RPC did not return a valid execution code")
+      }
       return response
     } catch (error) {
       // Explicit CheckTx rejection is definitive. "In cache" denotes possible
@@ -353,6 +349,7 @@ const connectClassicClientWithFallback = async (
           active.simulate(signerAddress, messages, memo))), gasPrice)
       : fee
     const signerState = await withEndpointFallback(active => active.getSequence(signerAddress))
+    await options?.selection?.verifySigner()
     assertSigningContext()
     options?.selection?.assertCurrent()
     const signed = await client.sign(signerAddress, messages, usedFee, memo, { ...signerState, chainId })

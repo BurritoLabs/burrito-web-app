@@ -5,11 +5,11 @@ const hash = "AB".repeat(32)
 const saved = (page: Page) => page.evaluate(key => localStorage.getItem(key), nativeKey)
 const unknown = (page: Page) => page.getByRole("dialog", { name: "Confirmation unknown" })
 
-async function fixture(context: BrowserContext, baseURL?: string) {
+async function fixture(context: BrowserContext, baseURL?: string, native = true) {
   if (!baseURL || new URL(baseURL).hostname !== "127.0.0.1") throw new Error("Local fixture only")
   const probe = { reads: [] as string[], unexpected: [] as string[], code: undefined as number | undefined }
   await context.exposeFunction("unexpectedWalletCall", () => { probe.unexpected.push("wallet call") })
-  await context.addInitScript(() => {
+  if (native) await context.addInitScript(() => {
     const notify = () => Reflect.get(window, "unexpectedWalletCall")()
     Object.assign(window, {
       BurritoNative: { version: 1, request: notify },
@@ -39,6 +39,49 @@ async function fixture(context: BrowserContext, baseURL?: string) {
     return route.fulfill({ json: {} })
   })
   return probe
+}
+
+for (const resume of ["online", "pageshow", "visibility"] as const) {
+  test("browser recovers the original receipt after " + resume + " without another approval", async ({ page, context, baseURL }, info) => {
+    const probe = await fixture(context, baseURL, false)
+    page.on("pageerror", error => probe.unexpected.push(error.message))
+    page.on("console", msg => { if (["warning", "error"].includes(msg.type())) probe.unexpected.push(msg.text()) })
+    await page.clock.install()
+    await page.goto("/")
+    await expect(page).toHaveTitle(/Burrito/)
+    await page.getByRole("button", { name: "Simulate repeated taps" }).click()
+    await expect(unknown(page)).toBeVisible()
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true })
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
+    await page.clock.fastForward(45_000)
+    // Establish a completed, still unresolved lookup after the original
+    // retry window. Neither the network nor the app may resend anything.
+    await unknown(page).getByRole("button", { name: "Check chain receipt" }).click()
+    await expect(unknown(page)).toContainText("No confirmed receipt yet.")
+    const before = probe.reads.length
+    if (resume !== "visibility") probe.code = 0
+    await page.evaluate(reason => {
+      Reflect.deleteProperty(document, "visibilityState")
+      if (reason === "online") window.dispatchEvent(new Event("online"))
+      else if (reason === "pageshow") window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
+      else document.dispatchEvent(new Event("visibilitychange"))
+    }, resume)
+    if (resume === "visibility") {
+      // The indexer still had no result on foreground. A bounded retry must
+      // run even though the old tab was hidden for the entire first window.
+      await expect.poll(() => probe.reads.length).toBe(before + 2)
+      probe.code = 0
+      await page.clock.fastForward(11_000)
+    }
+    await expect(page.getByRole("dialog", { name: "Transaction confirmed" })).toBeVisible({ timeout: 3000 })
+    await expect(page.getByLabel("Accepted intents")).toHaveText("1")
+    await expect(page.locator("vite-error-overlay")).toHaveCount(0)
+    expect(await saved(page)).toBeNull()
+    expect(probe.unexpected).toEqual([])
+    if (resume === "online") await page.screenshot({ path: info.outputPath("reconnected-receipt.png") })
+  })
 }
 
 test("a fresh WebView restores a public hash, blocks repeated taps and clears only on confirmation", async ({ page, context, baseURL }, info) => {

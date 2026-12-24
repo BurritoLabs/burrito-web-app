@@ -224,3 +224,60 @@ it("respects the specified receipt timeout and grace rather than the default", a
     expect(rpc.broadcastTx).toHaveBeenCalledExactlyOnceWith(bytes, 120_000, 2_000)
   } finally { vi.useRealTimers() }
 })
+
+it.each(["connect", "chain", "simulation", "sequence", "Safari"] as const)(
+  "falls back once on a stalled %s read before asking the wallet, ignoring late RPC completion", async stage => {
+    vi.useFakeTimers()
+    try {
+      const { rpc, connect } = setup()
+      const gate = Promise.withResolvers<void>()
+      if (stage === "connect") connect.mockImplementationOnce(async () => {
+        await gate.promise
+        return { ...rpc, disconnect: vi.fn() } as unknown as SigningStargateClient
+      })
+      if (stage === "chain") rpc.getChainId.mockImplementationOnce(async () => { await gate.promise; return chainId })
+      if (stage === "simulation") rpc.simulate.mockImplementationOnce(async () => { await gate.promise; return 123 })
+      if (stage === "sequence") rpc.getSequence.mockImplementationOnce(async () => {
+        await gate.promise
+        return { accountNumber: 1, sequence: 1 }
+      })
+      if (stage === "Safari") rpc.getSequence.mockRejectedValueOnce(new TypeError("Load failed"))
+      const done = vi.fn()
+      const job = connectSigningClientForConnector("keplr-mobile")
+        .then(client => client.signAndBroadcast(account, [], "auto"))
+        .then(done, done)
+      await vi.advanceTimersByTimeAsync(10_000)
+      const beforeLateReply = done.mock.calls.slice()
+      gate.resolve()
+      await vi.advanceTimersByTimeAsync(30_000)
+      await job
+      expect(beforeLateReply).toEqual([[expect.objectContaining({ transactionHash: hash })]])
+      expect(connect).toHaveBeenCalledTimes(2)
+      expect(rpc.sign).toHaveBeenCalledExactlyOnceWith(account, [], expect.anything(), "",
+        { accountNumber: 7, sequence: 9, chainId })
+      expect(rpc.broadcastTx).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
+  }
+)
+
+it("does not start a signature when the account switched during sequence lookup", async () => {
+  const { rpc, signer } = setup()
+  rpc.getSequence.mockImplementationOnce(async () => {
+    vi.mocked(signer.getAccounts).mockResolvedValue([])
+    return { accountNumber: 1, sequence: 1 }
+  })
+  const client = await connectSigningClientForConnector("keplr-mobile")
+  await expect(client.signAndBroadcast(account, [], fee)).rejects.toThrow()
+  expect(rpc.sign).not.toHaveBeenCalled()
+  expect(rpc.broadcastTx).not.toHaveBeenCalled()
+})
+
+it("retains the signed hash when the RPC returns a receipt without an execution code", async () => {
+  const { rpc } = setup()
+  rpc.broadcastTx.mockResolvedValueOnce({ transactionHash: hash } as Awaited<ReturnType<typeof rpc.broadcastTx>>)
+  const client = await connectSigningClientForConnector("keplr-mobile")
+  await expect(client.signAndBroadcast(account, [], fee)).rejects.toMatchObject({
+    name: "TxConfirmationUnknownError", txHash: hash
+  })
+  expect(rpc.broadcastTx).toHaveBeenCalledTimes(1)
+})

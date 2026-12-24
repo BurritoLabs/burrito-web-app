@@ -154,16 +154,33 @@ export function useTransactionReceipt(chainKey: SupportedChainKey, address?: str
   }, [update])
   useEffect(() => {
     if (txState.status !== "unconfirmed" || !txState.hash) return
-    const resume = () => { if (document.visibilityState === "visible") void checkTxReceipt() }
-    resume()
-    // A slow indexer can publish the receipt just after the original timeout.
-    // Never poll indefinitely, sign again or issue a network write here.
-    const timers = [10_000, 30_000].map(ms => window.setTimeout(resume, ms))
-    document.addEventListener("visibilitychange", resume)
-    return () => {
+    // The original timers may expire while Keplr is in the foreground or
+    // while the network is offline. Re-arm only a bounded read-only window.
+    let timers: number[] = []
+    const stop = () => {
       timers.forEach(id => window.clearTimeout(id))
-      document.removeEventListener("visibilitychange", resume)
+      timers = []
     }
-  }, [checkTxReceipt, txState.status, txState.hash])
+    const read = () => {
+      if (document.visibilityState === "visible") void checkTxReceipt()
+    }
+    const resume = () => {
+      stop()
+      if (document.visibilityState !== "visible") return
+      read()
+      timers = [10_000, 30_000].map(ms => window.setTimeout(read, ms))
+    }
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) resume() }
+    resume()
+    document.addEventListener("visibilitychange", resume)
+    window.addEventListener("online", resume)
+    window.addEventListener("pageshow", restore)
+    return () => {
+      stop()
+      document.removeEventListener("visibilitychange", resume)
+      window.removeEventListener("online", resume)
+      window.removeEventListener("pageshow", restore)
+    }
+  }, [checkTxReceipt, txState.status, txState.hash, txState.chainKey, txState.startedAt])
   return { txState, startTx, setTxPhase, finishTx, failTx, clearTx, showTxReceipt, checkTxReceipt, acknowledgeTxReview }
 }
