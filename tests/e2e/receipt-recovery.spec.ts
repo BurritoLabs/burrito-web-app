@@ -25,7 +25,7 @@ test("uncertain receipt survives dismiss and refresh, blocks a second intent and
   await submit.click()
   const dialog = page.getByRole("dialog", {name:"Confirmation unknown"})
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole("link")).toHaveAttribute("href", "https://finder.burrito.money/mainnet/tx/" + hash)
+  await expect(dialog.getByRole("link", { name: /^ABABAB/ })).toHaveAttribute("href", "https://finder.burrito.money/mainnet/tx/" + hash)
   await expect(page.getByLabel("Accepted intents")).toHaveText("1")
   await dialog.getByRole("button", {name:"Close for now"}).click()
   await submit.click()
@@ -37,6 +37,7 @@ test("uncertain receipt survives dismiss and refresh, blocks a second intent and
   included = true
   await dialog.getByRole("button", {name:"Check chain receipt"}).click()
   await expect(page.getByRole("dialog", {name:"Transaction confirmed"})).toBeVisible()
+  await expect(page.getByLabel("Balance reads")).toHaveText("2/2")
   expect(reads.every(host => host === "terra-lcd.publicnode.com" || host === "terra-rest.publicnode.com")).toBe(true)
   expect(writes).toEqual([])
   expect(await page.evaluate(() => sessionStorage.getItem("burrito:unresolved-tx:v1"))).toBeNull()
