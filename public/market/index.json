@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-25T23:03:39.653Z",
+  "generatedAt": "2026-12-26T06:04:02.526Z",
   "lcd": "https://terra-classic-lcd.publicnode.com",
   "chainId": "columbus-5",
-  "pairCount": 4108,
-  "freshPairCount": 4107,
+  "pairCount": 4110,
+  "freshPairCount": 4109,
   "carriedPairCount": 1,
   "dexes": [
     {
@@ -24,7 +24,7 @@
     {
       "id": "terraport-v2",
       "label": "Terraport V2",
-      "pairCount": 737
+      "pairCount": 738
     },
     {
       "id": "terraport-cpmm",
@@ -44,7 +44,7 @@
     {
       "id": "garuda-v2",
       "label": "Garuda DeFi V2",
-      "pairCount": 259
+      "pairCount": 260
     },
     {
       "id": "white-whale",
@@ -5337,11 +5337,11 @@
       "poolAssets": [
         {
           "id": "native:uusd",
-          "amount": "6255300351104"
+          "amount": "6254731524277"
         },
         {
           "id": "native:uluna",
-          "amount": "512373514581130"
+          "amount": "512420204987277"
         }
       ]
     },
@@ -9917,11 +9917,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra15p8su45k45axng8ue59rl6zph4at27s49u3agr6uqrx3dhcxpg3qt0ekdt",
-          "amount": "42949416274351834"
+          "amount": "41689222089679528"
         },
         {
           "id": "cw20:terra1ljyvgw50u67r3ep7pp7qexgnsgy96fl57q0suut325ehed7eal8qwdtdq4",
-          "amount": "24209837040"
+          "amount": "24943130183"
         }
       ]
     },
@@ -10137,11 +10137,11 @@
       "poolAssets": [
         {
           "id": "native:ibc/0BB9D8513E8E8E9AE6A9D211D9136E6DA42288DDE6CFAA453A150A4566054DC5",
-          "amount": "23578139"
+          "amount": "23352022"
         },
         {
           "id": "native:uusd",
-          "amount": "8008329739"
+          "amount": "8086030049"
         }
       ]
     },
@@ -10217,11 +10217,11 @@
       "poolAssets": [
         {
           "id": "native:uusd",
-          "amount": "2918194013"
+          "amount": "2906151839"
         },
         {
           "id": "native:uluna",
-          "amount": "236522626222"
+          "amount": "237504671222"
         }
       ]
     },
@@ -10257,11 +10257,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra15p8su45k45axng8ue59rl6zph4at27s49u3agr6uqrx3dhcxpg3qt0ekdt",
-          "amount": "903133810487140239"
+          "amount": "899002114073331711"
         },
         {
           "id": "native:uluna",
-          "amount": "9720609856613"
+          "amount": "9765376503444"
         }
       ]
     },
@@ -11177,11 +11177,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1ljyvgw50u67r3ep7pp7qexgnsgy96fl57q0suut325ehed7eal8qwdtdq4",
-          "amount": "19990956797"
+          "amount": "20324094376"
         },
         {
           "id": "cw20:terra1vhgq25vwuhdhn9xjll0rhl2s67jzw78a4g2t78y5kz89q9lsdskq2pxcj2",
-          "amount": "15538135121434"
+          "amount": "15283948014045"
         }
       ]
     },
@@ -11217,11 +11217,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw",
-          "amount": "314665669502"
+          "amount": "317583517869"
         },
         {
           "id": "native:uusd",
-          "amount": "25336718230"
+          "amount": "25104396807"
         }
       ]
     },
@@ -11757,11 +11757,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82",
-          "amount": "22657137027310882"
+          "amount": "21397483414367729"
         },
         {
           "id": "native:uluna",
-          "amount": "3070293056844"
+          "amount": "3252811501783"
         }
       ]
     },
@@ -11837,11 +11837,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw",
-          "amount": "11024746988310"
+          "amount": "11136120719801"
         },
         {
           "id": "native:uluna",
-          "amount": "69952672817308"
+          "amount": "69255463126795"
         }
       ]
     },
@@ -11857,11 +11857,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1wwrg00jczxf4czy4jr4wc2nvgpl4un4g8fjvm2zy54neel7ygqgsmlhhvp",
-          "amount": "29314462356140423"
+          "amount": "29208199278480988"
         },
         {
           "id": "native:uluna",
-          "amount": "26939014508503"
+          "amount": "27037219008503"
         }
       ]
     },
@@ -12097,11 +12097,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1ljyvgw50u67r3ep7pp7qexgnsgy96fl57q0suut325ehed7eal8qwdtdq4",
-          "amount": "374447748984"
+          "amount": "373378109345"
         },
         {
           "id": "native:uluna",
-          "amount": "6749114028935"
+          "amount": "6768487525765"
         }
       ]
     },
@@ -12177,11 +12177,11 @@
       "poolAssets": [
         {
           "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
-          "amount": "16364631907"
+          "amount": "16363977373"
         },
         {
           "id": "native:uluna",
-          "amount": "451011215277995"
+          "amount": "451029291320228"
         }
       ]
     },
@@ -13066,6 +13066,26 @@
       ]
     },
     {
+      "pair": "terra1u6t8kanlsknfe4p77w7we3cq9r5e70xkn8wfl553rncfxm3k57eqhmug5f",
+      "dexId": "garuda-v2",
+      "dexLabel": "Garuda DeFi V2",
+      "type": "xyk",
+      "assets": [
+        "terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
+        "ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F"
+      ],
+      "poolAssets": [
+        {
+          "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
+          "amount": "6701940679429"
+        },
+        {
+          "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
+          "amount": "42107145"
+        }
+      ]
+    },
+    {
       "pair": "terra1u6wxj6hspzzfcwt3ncc4x9graz0wa5kj3xhakmx6p5py0tr2pgms2elfc7",
       "dexId": "garuda-v2",
       "dexLabel": "Garuda DeFi V2",
@@ -13717,11 +13737,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra12j3xuxx52cg045qk37ee4k4u4fsgvyuf8d89dh7c9mr706jvxdascahqej",
-          "amount": "189752460676709076"
+          "amount": "189749430578433431"
         },
         {
           "id": "native:uluna",
-          "amount": "9568890632949"
+          "amount": "9569043745186"
         }
       ]
     },
@@ -18707,11 +18727,11 @@
       "poolAssets": [
         {
           "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
-          "amount": "15652053890"
+          "amount": "15655105482"
         },
         {
           "id": "cw20:terra1vhgq25vwuhdhn9xjll0rhl2s67jzw78a4g2t78y5kz89q9lsdskq2pxcj2",
-          "amount": "17707594119669820"
+          "amount": "17704149346890922"
         }
       ]
     },
@@ -19527,11 +19547,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1j9tjp5terr8n209ng8ys68rfrs8x76lrycet5rsc55yultyh9gfqeaa4wq",
-          "amount": "47207336637216"
+          "amount": "47261822668681"
         },
         {
           "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
-          "amount": "480868371"
+          "amount": "480315110"
         }
       ]
     },
@@ -21127,11 +21147,11 @@
       "poolAssets": [
         {
           "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
-          "amount": "4691668978"
+          "amount": "4679404056"
         },
         {
           "id": "native:uluna",
-          "amount": "129043782750165"
+          "amount": "129382691484169"
         }
       ]
     },
@@ -21547,11 +21567,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82",
-          "amount": "29236798975527148"
+          "amount": "27510720506885876"
         },
         {
           "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
-          "amount": "137305895"
+          "amount": "145941747"
         }
       ]
     },
@@ -22277,11 +22297,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "261876492990635"
+          "amount": "256660732185774"
         },
         {
           "id": "native:uluna",
-          "amount": "38185939813561"
+          "amount": "38961939813561"
         }
       ],
       "bonding": {
@@ -22292,7 +22312,7 @@
         "status": "o_p_e_n",
         "virtualQuoteAmount": "10000000000000",
         "liquidityAssetId": "native:uluna",
-        "liquidityAmount": "28185939813561"
+        "liquidityAmount": "28961939813561"
       }
     },
     {
@@ -33617,11 +33637,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1y273le0uxnzmt32djm5e6vdn83hqru7tcqwly9fh4c7s3lpggnxqc7m36d",
-          "amount": "777971042831387"
+          "amount": "776388549017142"
         },
         {
           "id": "native:uluna",
-          "amount": "12853948861113"
+          "amount": "12880148751087"
         }
       ],
       "bonding": {
@@ -33632,7 +33652,7 @@
         "status": "o_p_e_n",
         "virtualQuoteAmount": "10000000000000",
         "liquidityAssetId": "native:uluna",
-        "liquidityAmount": "2853948861113"
+        "liquidityAmount": "2880148751087"
       }
     },
     {
@@ -33727,11 +33747,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "11075915393019"
+          "amount": "10518770687421"
         },
         {
           "id": "cw20:terra1vhgq25vwuhdhn9xjll0rhl2s67jzw78a4g2t78y5kz89q9lsdskq2pxcj2",
-          "amount": "69611617529675"
+          "amount": "73307126084653"
         }
       ]
     },
@@ -34047,11 +34067,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "1659448402195"
+          "amount": "1690098192636"
         },
         {
           "id": "cw20:terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82",
-          "amount": "12660805004427225"
+          "amount": "12431707330652204"
         }
       ]
     },
@@ -34087,11 +34107,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "890664953049"
+          "amount": "883945074326"
         },
         {
           "id": "native:ibc/386A4031D68DE6370B85F9FF7E89CEF8DE7CDE01CC193CBD87BD3ED60F6662CE",
-          "amount": "30117815"
+          "amount": "30347289"
         }
       ]
     },
@@ -34247,11 +34267,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "8697408698232"
+          "amount": "8486953584152"
         },
         {
           "id": "cw20:terra1y273le0uxnzmt32djm5e6vdn83hqru7tcqwly9fh4c7s3lpggnxqc7m36d",
-          "amount": "79453325424101"
+          "amount": "81677261104899"
         }
       ]
     },
@@ -34413,11 +34433,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "3535981823539"
+          "amount": "3520220102347"
         },
         {
           "id": "cw20:terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw",
-          "amount": "540445830799"
+          "amount": "542871026452"
         }
       ]
     },
@@ -34889,11 +34909,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1ex0hjv3wurhj4wgup4jzlzaqj4av6xqd8le4etml7rg9rs207y4s8cdvrp",
-          "amount": "748454768413"
+          "amount": "775424683997"
         },
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "47057741423470"
+          "amount": "45683457373593"
         }
       ]
     },
@@ -34989,11 +35009,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1vhgq25vwuhdhn9xjll0rhl2s67jzw78a4g2t78y5kz89q9lsdskq2pxcj2",
-          "amount": "9848405732527094"
+          "amount": "9890292117544959"
         },
         {
           "id": "native:uluna",
-          "amount": "240577090350984"
+          "amount": "239560557186060"
         }
       ],
       "volumes": {
@@ -36383,11 +36403,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "129771519562249"
+          "amount": "130723668768113"
         },
         {
           "id": "native:uluna",
-          "amount": "20201033749696"
+          "amount": "22106837872015"
         }
       ]
     },
@@ -37353,11 +37373,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1vhgq25vwuhdhn9xjll0rhl2s67jzw78a4g2t78y5kz89q9lsdskq2pxcj2",
-          "amount": "2984535780587498"
+          "amount": "2953193752343197"
         },
         {
           "id": "cw20:terra1ex0hjv3wurhj4wgup4jzlzaqj4av6xqd8le4etml7rg9rs207y4s8cdvrp",
-          "amount": "7268366929221"
+          "amount": "7192038354752"
         }
       ],
       "volumes": {
@@ -38003,11 +38023,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "16195373247098"
+          "amount": "15497934488745"
         },
         {
           "id": "cw20:terra12f3f5fzfzxckc0qlv3rmwwkjfhzevpwmx77345n0zuu2678vxf0sm6vvcw",
-          "amount": "395191667599"
+          "amount": "413016572448"
         }
       ]
     },
@@ -38103,11 +38123,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "8410472787526"
+          "amount": "8206412211974"
         },
         {
           "id": "cw20:terra1ldxkxrtpd85wyfstenjzt8vgyv8vdjgd3t0nwu38sqh4wx6h2wksh9ule8",
-          "amount": "60269573649011"
+          "amount": "61771602188287"
         }
       ]
     },
@@ -38163,11 +38183,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "16601703051873"
+          "amount": "15838807375334"
         },
         {
           "id": "native:ibc/386A4031D68DE6370B85F9FF7E89CEF8DE7CDE01CC193CBD87BD3ED60F6662CE",
-          "amount": "92534761"
+          "amount": "97002983"
         }
       ]
     },
@@ -38903,11 +38923,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "3860168785"
+          "amount": "2340144820"
         },
         {
           "id": "cw20:terra12j3xuxx52cg045qk37ee4k4u4fsgvyuf8d89dh7c9mr706jvxdascahqej",
-          "amount": "4648042544936"
+          "amount": "7678140820581"
         }
       ]
     },
@@ -42015,11 +42035,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "27909813767924"
+          "amount": "27907426822144"
         },
         {
           "id": "native:uusd",
-          "amount": "339051335311"
+          "amount": "339080399759"
         }
       ],
       "volumes": {
@@ -42165,11 +42185,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "5399988822170"
+          "amount": "8401138860108"
         },
         {
           "id": "cw20:terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82",
-          "amount": "6792250258824742"
+          "amount": "10147254617024695"
         }
       ]
     },
@@ -43445,11 +43465,11 @@
       "poolAssets": [
         {
           "id": "native:uusd",
-          "amount": "341134382357"
+          "amount": "341712649020"
         },
         {
           "id": "cw20:terra1ex0hjv3wurhj4wgup4jzlzaqj4av6xqd8le4etml7rg9rs207y4s8cdvrp",
-          "amount": "2876862244737"
+          "amount": "2872004732742"
         }
       ],
       "volumes": {
@@ -44295,11 +44315,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "43428829943785"
+          "amount": "42261336766002"
         },
         {
           "id": "native:uusd",
-          "amount": "85593864099"
+          "amount": "87990087784"
         }
       ]
     },
@@ -44655,11 +44675,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "119725824064757"
+          "amount": "121891196784178"
         },
         {
           "id": "cw20:terra1ex0hjv3wurhj4wgup4jzlzaqj4av6xqd8le4etml7rg9rs207y4s8cdvrp",
-          "amount": "12121963719618"
+          "amount": "12175316707440"
         }
       ],
       "volumes": {
@@ -45419,11 +45439,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1y273le0uxnzmt32djm5e6vdn83hqru7tcqwly9fh4c7s3lpggnxqc7m36d",
-          "amount": "62143377171531"
+          "amount": "61612588106499"
         },
         {
           "id": "cw20:terra1ex0hjv3wurhj4wgup4jzlzaqj4av6xqd8le4etml7rg9rs207y4s8cdvrp",
-          "amount": "106626869077"
+          "amount": "107547496531"
         }
       ]
     },
@@ -47268,6 +47288,26 @@
       ]
     },
     {
+      "pair": "terra1x3ulj8aegrcclrajcjqaju4zts4k73wj5mfsxrywgw74zrcc8evskhfu8s",
+      "dexId": "terraport-v2",
+      "dexLabel": "Terraport V2",
+      "type": "xyk",
+      "assets": [
+        "terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
+        "terra13ryrrlcskwa05cd94h54c8rnztff9l82pp0zqnfvlwt77za8wjjsld36ms"
+      ],
+      "poolAssets": [
+        {
+          "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
+          "amount": "0"
+        },
+        {
+          "id": "cw20:terra13ryrrlcskwa05cd94h54c8rnztff9l82pp0zqnfvlwt77za8wjjsld36ms",
+          "amount": "0"
+        }
+      ]
+    },
+    {
       "pair": "terra1x5ygs7pk6x0arh4kpfk5rvyx94ukyjs7xvvcyf8umqpkwqqnucas03f7su",
       "dexId": "terraport-v2",
       "dexLabel": "Terraport V2",
@@ -48585,11 +48625,11 @@
       "poolAssets": [
         {
           "id": "native:ibc/0BB9D8513E8E8E9AE6A9D211D9136E6DA42288DDE6CFAA453A150A4566054DC5",
-          "amount": "74169815"
+          "amount": "75984093"
         },
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "12854615474460"
+          "amount": "12548584122298"
         }
       ]
     },
@@ -48681,11 +48721,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "86257077688809"
+          "amount": "84750768294622"
         },
         {
           "id": "cw20:terra1y4plh8lxjy8ywf28wwuxjac0qmk20fuvg98kev2ey78gg82xafuq0nuqyy",
-          "amount": "61854516846418"
+          "amount": "63390750226778"
         }
       ],
       "volumes": {
@@ -48711,11 +48751,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "50129754861762"
+          "amount": "50145005119178"
         },
         {
           "id": "cw20:terra1j9tjp5terr8n209ng8ys68rfrs8x76lrycet5rsc55yultyh9gfqeaa4wq",
-          "amount": "179696874800686"
+          "amount": "179642334124705"
         }
       ],
       "volumes": {
@@ -48897,11 +48937,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "1657269934456"
+          "amount": "1702506623986"
         },
         {
           "id": "native:ibc/0BB9D8513E8E8E9AE6A9D211D9136E6DA42288DDE6CFAA453A150A4566054DC5",
-          "amount": "60080840"
+          "amount": "58483402"
         }
       ],
       "volumes": {
@@ -49123,11 +49163,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1cstkhheqvklg82vm5qgyaktlulja7y0d0547mpfnf68qtesd8ams9xd4m0",
-          "amount": "15301322727288"
+          "amount": "14955621567643"
         },
         {
           "id": "cw20:terra15p8su45k45axng8ue59rl6zph4at27s49u3agr6uqrx3dhcxpg3qt0ekdt",
-          "amount": "231441141031514176"
+          "amount": "236801858378329203"
         }
       ]
     },
@@ -49213,7 +49253,7 @@
       "poolAssets": [
         {
           "id": "cw20:terra13ryrrlcskwa05cd94h54c8rnztff9l82pp0zqnfvlwt77za8wjjsld36ms",
-          "amount": "675157748"
+          "amount": "675150438"
         },
         {
           "id": "native:uluna",
@@ -49289,11 +49329,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "13504647831782"
+          "amount": "13538784764952"
         },
         {
           "id": "cw20:terra1ldxkxrtpd85wyfstenjzt8vgyv8vdjgd3t0nwu38sqh4wx6h2wksh9ule8",
-          "amount": "597499656975495"
+          "amount": "595996122038691"
         }
       ],
       "volumes": {
@@ -55799,11 +55839,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1mm8tdp40r2slzwqxk8jsz66ayc4zp69muxeateq37x2xquttzsaqy7275a",
-          "amount": "313505842161"
+          "amount": "313787064309"
         },
         {
           "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
-          "amount": "406488357"
+          "amount": "406125148"
         }
       ]
     },
@@ -55939,11 +55979,11 @@
       "poolAssets": [
         {
           "id": "native:ukrw",
-          "amount": "3601527801701"
+          "amount": "3602210502229"
         },
         {
           "id": "native:uluna",
-          "amount": "1137705245353"
+          "amount": "1137490271290"
         }
       ]
     },
@@ -56839,11 +56879,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1mm8tdp40r2slzwqxk8jsz66ayc4zp69muxeateq37x2xquttzsaqy7275a",
-          "amount": "718166145901"
+          "amount": "717884641967"
         },
         {
           "id": "native:uluna",
-          "amount": "25399791867606"
+          "amount": "25409781923644"
         }
       ],
       "volumes": {
@@ -58289,11 +58329,11 @@
       "poolAssets": [
         {
           "id": "native:uusd",
-          "amount": "852255652806"
+          "amount": "849200059155"
         },
         {
           "id": "native:uluna",
-          "amount": "69588510010659"
+          "amount": "69839728989733"
         }
       ],
       "volumes": {
@@ -59863,11 +59903,11 @@
       "poolAssets": [
         {
           "id": "native:uluna",
-          "amount": "469723186883333"
+          "amount": "470844777459745"
         },
         {
           "id": "native:ibc/F52112392095A6D6D1B17EF1FE19BE0B39B2A79B8A2B2F55CD721FC7DBF5081F",
-          "amount": "17042586838"
+          "amount": "17002115759"
         }
       ]
     },
@@ -64763,11 +64803,11 @@
       "poolAssets": [
         {
           "id": "cw20:terra1a8rmymsc58p9jg45p8ghy2ueqhmmhsxgd2tvuxma0pxa3g40tw8s0tjg82",
-          "amount": "799500933621664"
+          "amount": "772008038903311"
         },
         {
           "id": "native:uluna",
-          "amount": "99756236521"
+          "amount": "104190702103"
         }
       ]
     },
