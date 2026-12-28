@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom"
-import { useEffect, useId, useRef } from "react"
+import { useCallback, useEffect, useId, useRef, useState } from "react"
+import type { PhonePrompt } from "./phoneLogin"
 import styles from "./ConnectModal.module.css"
 import { useWallet } from "./WalletContext"
 import {
@@ -19,18 +20,74 @@ type ConnectModalProps = {
 const shortenAddress = (address: string) =>
   `${address.slice(0, 6)}...${address.slice(-4)}`
 
+const PhoneLogin = ({ prompt, cancel }: { prompt?: PhonePrompt; cancel: () => void }) => {
+  const { chain } = useAppChain()
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  const [image, setImage] = useState<string>()
+  const uri = prompt?.uri
+  const [now, setNow] = useState(Date.now)
+  const deadline = prompt?.expiresAt
+  const remaining = deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0
+  useEffect(() => {
+    if (!deadline) return
+    const tick = () => setNow(Date.now())
+    const timer = window.setInterval(tick, 1000)
+    document.addEventListener("visibilitychange", tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", tick)
+    }
+  }, [deadline])
+  useEffect(() => {
+    if (!uri || ios) return
+    let active = true
+    void import("qrcode").then(({ default: qr }) =>
+      qr.toDataURL(uri, { errorCorrectionLevel: "M", margin: 4, scale: 6 })
+    ).then(result => { if (active) setImage(result) })
+      .catch(() => { if (active) setImage("") })
+    return () => { active = false }
+  }, [uri, ios])
+  return (
+    <section className={styles.phoneLogin} aria-label="Connect with iPhone">
+      <strong>Burrito Wallet for iPhone</strong>
+      {prompt && !remaining ? <span role="status">Connection expired. Create a new code.</span>
+        : !prompt || (!ios && image === undefined) ? <span role="status">Preparing secure login…</span>
+        : !ios && !image ? <span role="alert">Could not display the QR code. Cancel and try again.</span>
+        : <>
+          {!ios && <img src={image} width="196" height="196" alt="Burrito Wallet login QR code" />}
+          <span>{ios ? "Remember this code, then enter it in the app."
+            : "Scan with Burrito Wallet and enter this code."}</span>
+          <strong className={styles.phonePin} data-testid="phone-code">{prompt.pin}</strong>
+          <span>{chain.name} · Read only. No transactions.</span>
+          <span role="timer" className={styles.phoneTimer}>
+            Expires in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}
+          </span>
+          {ios && <a href={prompt.uri} className="uiButton uiButtonPrimary">Open Burrito Wallet</a>}
+          {ios && <span>Return to this tab after approving.</span>}
+        </>}
+      <button className={styles.actionButton} type="button" onClick={cancel}>Cancel connection</button>
+    </section>
+  )
+}
+
 const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
   const { chain, chainKey } = useAppChain()
-  const { connectors, connect, status, account, connectorId, error, disconnect } =
+  const { connectors, connect, status, account, connectorId, error, disconnect, phonePrompt } =
     useWallet()
   const isConnecting = status === "connecting"
+  const phonePending = isConnecting && connectorId === "burrito-phone"
+  const close = useCallback(() => {
+    if (phonePending) void disconnect()
+    onClose()
+  }, [onClose, phonePending, disconnect])
   const titleId = useId()
   const modalRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
 
   useEffect(() => {
-    closeRef.current = onClose
-  }, [onClose])
+    closeRef.current = close
+  }, [close])
 
   useEffect(() => {
     if (!open) return
@@ -43,7 +100,6 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
       if (event.key === "Escape") {
         event.preventDefault()
         event.stopPropagation()
-        // Closing this UI does not cancel an approval already sent to a wallet.
         closeRef.current()
         return
       }
@@ -107,15 +163,22 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
   // Use the wallet capability, not the viewport: a phone browser can
   // legitimately expose an extension, and a tablet can run the native app.
   const inApp = connectors.some(({ id, available }) => id === "burrito-native" && available)
-  const visible = inApp
-    ? connectors.filter(({ available, type }) => type !== "extension" || available)
-    : connectors
-  const choices = [...visible].sort((a, b) => Number(b.available) - Number(a.available))
+  const allowPhone = !inApp && !account && (
+    (import.meta.env.DEV && location.hostname === "127.0.0.1") ||
+    (import.meta.env.VITE_BURRITO_PHONE_LOGIN === "1" && location.origin === "https://app.burrito.money")
+  )
+  const choices = connectors
+    .filter(({ id, available, type }) => {
+      // An unavailable in-app bridge isn't a second way to connect an iPhone.
+      if (allowPhone && id === "burrito-native" && !available) return false
+      return !inApp || type !== "extension" || available
+    })
+    .sort((a, b) => Number(b.available) - Number(a.available))
 
   return createPortal(
     <div
       className={styles.backdrop}
-      onClick={onClose}
+      onClick={close}
     >
       <div
         ref={modalRef}
@@ -135,7 +198,7 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
             aria-label="Close"
             className={styles.closeButton}
             type="button"
-            onClick={onClose}
+            onClick={close}
           >
             <span />
             <span />
@@ -202,7 +265,15 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
         ) : null}
         {error ? <div className={styles.error} role="alert">{error}</div> : null}
 
+        {phonePending ? <PhoneLogin key={phonePrompt?.uri} prompt={phonePrompt} cancel={() => void disconnect()} /> :
         <div className={styles.list}>
+          {allowPhone && <button type="button" className={styles.walletRow} disabled={isConnecting}
+            onClick={() => void connect("burrito-phone")}>
+            <div>
+              <div className={styles.walletName}>Connect with iPhone</div>
+              <div className={styles.walletMeta}>Burrito Wallet · Read only</div>
+            </div>
+          </button>}
           {choices.map((connector) => (
             <button
               key={connector.id}
@@ -229,7 +300,7 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
               ) : null}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
     </div>,
     document.body

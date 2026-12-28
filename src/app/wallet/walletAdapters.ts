@@ -369,6 +369,7 @@ export const connectWalletConnector = async (
   id: WalletConnectorId,
   options: { requestApproval?: boolean } = {}
 ) => {
+  if (id === "burrito-phone") throw new Error("Start a new connection from Connect wallet.")
   if (id === "burrito-native") {
     return connectBurritoNativeWallet(getActiveChain().chain.chainId)
   }
@@ -395,6 +396,7 @@ export const connectWalletConnector = async (
 }
 
 export const disconnectWalletConnector = async (id: WalletConnectorId) => {
+  if (id === "burrito-phone") return
   if (id === "burrito-native") {
     await disconnectBurritoNativeWallet()
     return
@@ -411,6 +413,7 @@ export const disconnectWalletConnector = async (id: WalletConnectorId) => {
 }
 
 export const getOfflineSignerForConnector = async (id: WalletConnectorId) => {
+  if (id === "burrito-phone") throw new Error("Read-only connection. Use the iPhone app to send.")
   if (id === "burrito-native") {
     return getBurritoNativeOfflineSigner(getActiveChain().chain.chainId)
   }
@@ -440,6 +443,7 @@ export const getOfflineSignerForConnector = async (id: WalletConnectorId) => {
 export const getAminoOfflineSignerForConnector = async (
   id: WalletConnectorId
 ) => {
+  if (id === "burrito-phone") throw new Error("Read-only connection. Use the iPhone app to send.")
   if (id === "keplr") {
     return getDirectDesktopKeplrAminoSigner()
   }

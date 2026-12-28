@@ -116,6 +116,9 @@ export const WalletProvider = ({
   const [status, setStatus] = useState<WalletStatus>("disconnected")
   const [connectorId, setConnectorId] = useState<WalletConnectorId>()
   const [account, setAccount] = useState<WalletAccount>()
+  const [phonePrompt, setPhonePrompt] = useState<import("./phoneLogin").PhonePrompt>()
+  const phoneRequest = useRef<AbortController | null>(null)
+  useEffect(() => () => phoneRequest.current?.abort(), [])
   const [error, setError] = useState<string>()
   const { txState, startTx, finishTx, failTx, clearTx, setTxPhase, showTxReceipt, checkTxReceipt, acknowledgeTxReview } =
     useTransactionReceipt(chainKey, account?.address, connectorId)
@@ -607,6 +610,7 @@ export const WalletProvider = ({
 
   const connect = useCallback(
     async (id: WalletConnectorId, requestApproval = true) => {
+      if (id === "burrito-phone" && !requestApproval) return
       if (!requestApproval && (manualDisconnectRef.current || isWalletManualDisconnectStored() ||
         (selectedConnectorRef.current && selectedConnectorRef.current !== id))) return
       if (pendingConnectorRef.current) return
@@ -628,7 +632,20 @@ export const WalletProvider = ({
       setError(undefined)
       try {
         let nextAccount: WalletAccount | undefined
-        if (id === "keplr-mobile") {
+        if (id === "burrito-phone") {
+          const controller = new AbortController()
+          phoneRequest.current = controller
+          try {
+            const { loginWithPhone } = await import("./phoneLogin")
+            nextAccount = await loginWithPhone(chain.chainId, controller.signal, setPhonePrompt)
+            if (controller.signal.aborted || getActiveAppChainKey() !== chainKey) return
+          } finally {
+            if (phoneRequest.current === controller) {
+              phoneRequest.current = null
+              setPhonePrompt(undefined)
+            }
+          }
+        } else if (id === "keplr-mobile") {
           const readyRuntime = await waitForWalletRuntime()
           if (!readyRuntime || !ownsConnectionAttempt(id, attempt) ||
             getActiveAppChainKey() !== chainKey) return
@@ -640,8 +657,13 @@ export const WalletProvider = ({
         }
         if (attempt !== connectionAttemptRef.current) return
         setConnectorId(id)
-        rememberWalletConnectorId(id)
-        setStoredAutoConnectId(id)
+        if (id === "burrito-phone") {
+          forgetStoredWalletSession()
+          setStoredAutoConnectId(undefined)
+        } else {
+          rememberWalletConnectorId(id)
+          setStoredAutoConnectId(id)
+        }
         if (nextAccount) {
           setAccount(nextAccount)
           setStatus("connected")
@@ -660,13 +682,15 @@ export const WalletProvider = ({
         if (attempt === connectionAttemptRef.current) pendingConnectorRef.current = undefined
       }
     },
-    [chainKey, connectCosmosConnector, ownsConnectionAttempt, waitForWalletRuntime]
+    [chain.chainId, chainKey, connectCosmosConnector, ownsConnectionAttempt, waitForWalletRuntime]
   )
 
   useEffect(() => {
     if (previousChainKeyRef.current === chainKey) return
 
     previousChainKeyRef.current = chainKey
+    phoneRequest.current?.abort()
+    setPhonePrompt(undefined)
     const reconnectId = pendingConnectorRef.current ?? connectorIdRef.current ?? storedAutoConnectId
     connectionAttemptRef.current += 1
     pendingConnectorRef.current = undefined
@@ -689,6 +713,11 @@ export const WalletProvider = ({
     if (!shouldReconnect || !reconnectId) return
     // Changing chains cancels an unstarted mobile handoff. Existing mobile
     // sessions are reconciled read-only once the new chain's bridge is ready.
+    if (reconnectId === "burrito-phone") {
+      selectedConnectorRef.current = undefined
+      setConnectorId(undefined)
+      return
+    }
     if (reconnectId === "keplr-mobile") return
 
     void connect(reconnectId, false)
@@ -765,6 +794,8 @@ export const WalletProvider = ({
   }, [cancelRuntimeRequest, ownsConnectionAttempt, refreshConnectors])
 
   const disconnect = useCallback(async () => {
+    phoneRequest.current?.abort()
+    setPhonePrompt(undefined)
     const abandoningMobileApproval = pendingConnectorRef.current === "keplr-mobile"
     const disconnectId = pendingConnectorRef.current ?? connectorIdRef.current ?? getStoredWalletConnectorId()
     const attempt = ++connectionAttemptRef.current
@@ -814,6 +845,10 @@ export const WalletProvider = ({
 
   const prepareWalletForTx = useCallback(async () => {
     const activeConnectorId = connectorIdRef.current
+    if (activeConnectorId === "burrito-phone") {
+      setError("Read-only connection. Use Burrito Wallet on your iPhone to send.")
+      return false
+    }
     if (!activeConnectorId || !accountAddressRef.current) {
       setError("Connect wallet before submitting a transaction.")
       return false
@@ -1196,14 +1231,15 @@ export const WalletProvider = ({
       connectorId,
       account,
       error,
-      walletReadyForTx: Boolean(connectorId && account?.address),
+      phonePrompt,
+      walletReadyForTx: Boolean(connectorId && connectorId !== "burrito-phone" && account?.address),
       walletPreparingForTx,
       connectors,
       connect,
       disconnect,
       prepareWalletForTx,
       txState,
-      startTx,
+      startTx: connectorId === "burrito-phone" ? prepareWalletForTx : startTx,
       finishTx,
       failTx,
       clearTx, setTxPhase, showTxReceipt, checkTxReceipt, acknowledgeTxReview
@@ -1211,6 +1247,7 @@ export const WalletProvider = ({
     [
       account,
       connectorId,
+      phonePrompt,
       connectors,
       connect,
       disconnect,

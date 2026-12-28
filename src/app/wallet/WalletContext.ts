@@ -3,6 +3,7 @@ import type { SupportedChainKey } from "../config/chainConfig"
 
 export type WalletStatus = "disconnected" | "connecting" | "connected" | "error"
 export type WalletConnectorId =
+  | "burrito-phone"
   | "burrito-native"
   | "burrito-extension"
   | "keplr"
@@ -35,6 +36,7 @@ export type WalletConnector = {
 }
 
 export type WalletContextValue = {
+  phonePrompt?: import("./phoneLogin").PhonePrompt
   status: WalletStatus
   connectorId?: WalletConnectorId
   account?: WalletAccount

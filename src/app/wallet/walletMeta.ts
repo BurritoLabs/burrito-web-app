@@ -30,6 +30,9 @@ type WalletAdapterMeta = {
 }
 
 export const CONNECTOR_META: Record<WalletConnectorId, WalletAdapterMeta> = {
+  "burrito-phone": {
+    id: "burrito-phone", label: "Burrito Wallet on iPhone", badge: "B", type: "mobile"
+  },
   "burrito-native": {
     id: "burrito-native",
     label: "Burrito Wallet",

@@ -1,4 +1,5 @@
-import { defineConfig } from "vite"
+import { defineConfig, searchForWorkspaceRoot } from "vite"
+import { realpathSync } from "node:fs"
 import react from "@vitejs/plugin-react"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { execFileSync } from "node:child_process"
@@ -89,6 +90,14 @@ export default defineConfig({
     }
   },
   server: {
+    // Worktrees may share node_modules. Keep Vite's root check and allow
+    // only the resolved brand font, not the neighbouring checkout.
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        realpathSync("node_modules/@burritolabs/ui/brand/montserrat-latin.woff2")
+      ]
+    },
     proxy: {
       "/coingecko": {
         target: "https://api.coingecko.com/api/v3",

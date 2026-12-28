@@ -1,5 +1,11 @@
 # Production Refactor Notes
 
+## First-party iPhone browser login — 2026-12-28
+
+- Enable the read-only connector in production on app.burrito.money only. The phone link and desktop QR carry a single-use request identifier, not the PIN or browser secret.
+- ConnectModal and WalletProvider keep the pairing tab-scoped. walletAdapters refuses both signing entry points; this is not a transaction signer. Keplr, extension recovery, fees, contract addresses and transaction builders are unchanged.
+- Confirm decline, cancel, expiry and one approval per attempt. A dropped terminal response is recoverable only when the API advertises that capability. See [iPhone login](./iphone-browser-login.md) for exact rollback and device checks.
+
 ## Keplr mobile handoff and single-submit receipts — 2026-11-27
 
 - One outstanding Keplr authorization; returning to the tab or restoring a valid session must not start another approval.

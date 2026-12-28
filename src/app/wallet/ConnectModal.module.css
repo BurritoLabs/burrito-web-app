@@ -64,6 +64,54 @@
   margin-top: 2px;
 }
 
+.phoneLogin {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  color: var(--bui-color-text);
+  text-align: center;
+  line-height: 1.45;
+}
+
+.phoneLogin img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+}
+
+.phoneLogin a {
+  min-height: 46px;
+  width: 100%;
+  background: var(--bui-color-brand);
+  border-color: var(--bui-color-brand);
+  color: #10220a;
+}
+
+.phoneLogin .actionButton {
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--bui-color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.phoneLogin span {
+  color: var(--bui-color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.phoneTimer {
+  font-variant-numeric: tabular-nums;
+}
+
+.phonePin {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.18em;
+  padding-left: 0.18em;
+}
+
 .connectionHint {
   display: grid;
   gap: 10px;

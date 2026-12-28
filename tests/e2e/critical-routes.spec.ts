@@ -250,6 +250,7 @@ test("iOS native bridge exposes and connects Burrito Wallet", async ({ page, isM
   })
   await expect(nativeWallet).toBeEnabled()
   const choices = page.getByRole("dialog", { name: "Connect wallet" })
+  await expect(choices.getByRole("button", { name: /Connect with iPhone/ })).toHaveCount(0)
   await expect(choices.getByRole("button", { name: /Extension.*Unavailable/i })).toHaveCount(0)
   if (isMobile) {
     await expect(choices.getByRole("button", { name: "Keplr Mobile External app" })).toBeEnabled()
