@@ -257,20 +257,22 @@ export const TokensSection = memo(
           {!hasAccount ? (
             <div className={styles.emptyState}>Connect a wallet to view tokens.</div>
           ) : isLoading ? (
-            <LoadingAssetRows />
+            rows.length ? <div className={styles.emptyState}>Loading balances…</div> : <LoadingAssetRows />
           ) : isError ? (
             <div className={styles.emptyState}>
-              <span>Balance data unavailable.</span>
+              <span>{rows.length ? "Some balances unavailable." : "Balance data unavailable."}</span>
               <button className={styles.retryButton} type="button" onClick={onRetry}>
                 Retry balances
               </button>
             </div>
           ) : rows.length === 0 ? (
             <div className={styles.emptyState}>No tokens found.</div>
-          ) : (
+          ) : null}
+          {hasAccount && rows.length > 0 && (
             <div className={styles.assetList}>
               {rows.map((asset) => {
                 const showSwap = asset.kind === "cw20"
+                const disabled = asset.balanceReadOnly || asset.decimals === undefined
                 return (
                   <div key={asset.denom} className={styles.assetRow}>
                     <div className={styles.assetTopRow}>
@@ -289,12 +291,12 @@ export const TokensSection = memo(
                         </div>
                       </div>
                       <div className={styles.assetActions}>
-                        <button type="button" disabled={asset.decimals === undefined} onClick={() => onSendAsset(asset)}>
+                        <button type="button" disabled={disabled} onClick={() => onSendAsset(asset)}>
                           <SendIcon />
                           Send
                         </button>
                         {showSwap ? (
-                          <button type="button" disabled={asset.decimals === undefined} onClick={() => onSwapAsset(asset)}>
+                          <button type="button" disabled={disabled} onClick={() => onSwapAsset(asset)}>
                             <SwapIcon />
                             Swap
                           </button>

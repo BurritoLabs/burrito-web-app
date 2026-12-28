@@ -214,6 +214,36 @@ test("wallet respects 8/0 decimal units and keeps unknown precision raw and unse
   await expectReadOnly(page, forbidden)
 })
 
+test("the wallet discovers a supplemental holding while bank balances are pending", async ({ page, baseURL }) => {
+  const forbidden = await installSyntheticNetwork(page, baseURL!)
+  const contract = "terra1qqjukgt8ddhapd2tvwmzlzfz3ajzslmj9pjhanmf56t6tp502c7sd8uu0j"
+  let resume!: () => void
+  const pending = new Promise<void>(resolve => { resume = resolve })
+  await page.route("**/cosmos/bank/v1beta1/balances/**", async route => {
+    await pending
+    await route.fallback()
+  })
+  await page.route(`**/contract/${contract}/smart/**`, async route => {
+    const query = JSON.parse(Buffer.from(decodeURIComponent(new URL(route.request().url()).pathname.split("/smart/")[1]), "base64").toString())
+    const data = "balance" in query ? { balance: "4250000" }
+      : "token_info" in query ? { name: "wAnchor", symbol: "wANC", decimals: 6 } : {}
+    await route.fulfill({ json: { data } })
+  })
+  const row = page.locator('main div[class*="assetRow_"]').filter({ has: page.getByText("wANC", { exact: true }) })
+  const send = row.getByRole("button", { name: "Send", exact: true })
+  try {
+    await connectFixture(page, "/wallet")
+    await expect(row.locator('[class*="assetAmount_"]')).toHaveText("4.25")
+    await expect(send).toBeDisabled()
+    await expect(page.getByText("No tokens found.")).toHaveCount(0)
+  } finally {
+    resume()
+  }
+  await expect(send).toBeEnabled()
+  await expect(row).toHaveCount(1)
+  await expectReadOnly(page, forbidden)
+})
+
 test("a CW20 named LUNC never inherits the real native LUNC USD quote", async ({ page, baseURL }) => {
   const forbidden = await installSyntheticNetwork(page, baseURL!)
   await connectFixture(page, "/wallet")

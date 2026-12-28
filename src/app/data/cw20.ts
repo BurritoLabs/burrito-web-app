@@ -9,10 +9,12 @@ import { getActiveAppChainRuntime } from "../activeChain"
 export type Cw20Balance = Cw20Token & {
   address: string
   balance: string
+  lastKnown?: boolean
 }
 
 type Cw20BalanceOptions = {
   forceContracts?: string[]
+  showLastKnown?: boolean
 }
 
 const CACHE_TTL = 30 * 60 * 1000
@@ -264,7 +266,7 @@ const buildBalanceCacheKey = (
 const mapCw20BalanceResults = (
   results: Record<string, string>,
   whitelist: Record<string, Cw20Token>
-) =>
+): Cw20Balance[] =>
   Object.entries(results).map(([token, balance]) => ({
     ...whitelist[token],
     address: token,
@@ -275,7 +277,7 @@ const fetchCw20BalanceResult = async (
   address: string,
   contract: string,
   lcd: string
-): Promise<{ balance: string; invalid?: boolean } | undefined> => {
+): Promise<{ balance: string } | { invalid: true } | undefined> => {
   const query = btoa(JSON.stringify({ balance: { address } }))
 
   for (let attempt = 0; attempt < BALANCE_FETCH_ATTEMPTS; attempt += 1) {
@@ -287,7 +289,7 @@ const fetchCw20BalanceResult = async (
       if (!res.ok) {
         const message = await res.text()
         if (message.includes("no such contract")) {
-          return { balance: "0", invalid: true }
+          return { invalid: true }
         }
       } else {
         const data = (await res.json()) as { data?: { balance?: unknown } }
@@ -302,7 +304,7 @@ const fetchCw20BalanceResult = async (
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error ?? "")
       if (message.includes("no such contract")) {
-        return { balance: "0", invalid: true }
+        return { invalid: true }
       }
       if (attempt < BALANCE_FETCH_ATTEMPTS - 1) {
         await delay(BALANCE_FETCH_RETRY_DELAY_MS)
@@ -322,16 +324,9 @@ export const fetchCw20Balances = async (
   const normalizedAddress = normalizeAddress(address)
   if (!normalizedAddress) return []
 
-  const effectiveWhitelist = includeActiveCw20Contracts(
-    whitelist,
-    loadActiveBalanceContracts(normalizedAddress, scope.chainId)
-  )
-
-  const forceContracts = new Set(
-    (options.forceContracts ?? [])
-      .map(normalizeContract)
-      .filter(Boolean)
-  )
+  const active = loadActiveBalanceContracts(normalizedAddress, scope.chainId)
+  const effectiveWhitelist = includeActiveCw20Contracts(whitelist, active)
+  const alwaysCheck = new Set([...active, ...(options.forceContracts ?? []).map(normalizeContract)])
   const cacheKey = buildBalanceCacheKey(
     normalizedAddress,
     effectiveWhitelist,
@@ -339,13 +334,11 @@ export const fetchCw20Balances = async (
   )
   const invalidKey = `cw20invalid:${scope.chainId}`
   const cached = getCachedCw20Balances(normalizedAddress, effectiveWhitelist, scope)
-  const invalidCached = loadCache(invalidKey) as Record<string, string> | undefined
-  const invalidContracts: Record<string, boolean> = {}
-
-  if (invalidCached) {
-    Object.keys(invalidCached).forEach((key) => {
-      invalidContracts[key] = true
-    })
+  const invalidContracts = loadCache(invalidKey) ?? {}
+  // Expire each miss independently; scans of other tokens must not extend it.
+  for (const [contract, ts] of Object.entries(invalidContracts)) {
+    const age = Date.now() - Number(ts)
+    if (!(age >= 0 && age < CACHE_TTL)) delete invalidContracts[contract]
   }
 
   const results: Record<string, string> = Object.fromEntries(
@@ -354,9 +347,8 @@ export const fetchCw20Balances = async (
   const freshResults: Record<string, string> = {}
   const entries = Object.entries(effectiveWhitelist).filter(([contract]) => {
     const normalized = contract.toLowerCase()
-    if (forceContracts.has(normalized)) return true
-    if (invalidContracts[normalized]) return false
-    return true
+    if (Number(results[normalized]) > 0) alwaysCheck.add(normalized)
+    return alwaysCheck.has(normalized) || !invalidContracts[normalized]
   })
   const limit = BALANCE_FETCH_CONCURRENCY
   let index = 0
@@ -373,11 +365,11 @@ export const fetchCw20Balances = async (
         scope.lcd
       )
       if (!result) continue
-      if (result.invalid && !forceContracts.has(contract)) {
-        invalidContracts[contract] = true
-      } else if (!result.invalid) {
-        delete invalidContracts[contract]
+      if ("invalid" in result) {
+        if (!alwaysCheck.has(contract)) invalidContracts[contract] = String(Date.now())
+        continue
       }
+      delete invalidContracts[contract]
       results[contract] = result.balance
       freshResults[contract] = result.balance
     }
@@ -393,13 +385,15 @@ export const fetchCw20Balances = async (
   if (Object.keys(freshResults).length === Object.keys(effectiveWhitelist).length) {
     saveCache(cacheKey, freshResults)
   }
-  saveCache(invalidKey, Object.fromEntries(Object.keys(invalidContracts).map((k) => [k, "1"])))
+  saveCache(invalidKey, invalidContracts)
   Object.entries(freshResults).forEach(([contract, balance]) => {
     saveSingleBalanceCache(normalizedAddress, contract, balance, scope.chainId)
   })
   saveActiveBalanceContracts(normalizedAddress, freshResults, scope.chainId)
 
-  return mapCw20BalanceResults(results, effectiveWhitelist)
+  return mapCw20BalanceResults(results, effectiveWhitelist).map<Cw20Balance>(row =>
+    freshResults[row.address] === undefined ? { ...row, lastKnown: true } : row
+  )
 }
 
 export const getCachedCw20Balances = (
@@ -457,7 +451,7 @@ export const fetchCw20Balance = async (
     normalizedContract,
     scope.lcd
   )
-  if (!result) {
+  if (!result || "invalid" in result) {
     throw new Error(`Failed to fetch CW20 balance for ${normalizedContract}`)
   }
   saveSingleBalanceCache(
@@ -487,6 +481,10 @@ export const useCw20Balances = (
     .sort()
     .join(",")
   const cachedBalances = getCachedCw20Balances(address, whitelist ?? {}, scope)
+  // Fresh single-token entries from an older directory are not a complete
+  // wallet snapshot. Keep displaying them but let the first scan run.
+  const partial = options.showLastKnown && cachedBalances &&
+    cachedBalances.data.length < Object.keys(whitelist ?? {}).length
 
   return useQuery({
     queryKey: [
@@ -497,9 +495,12 @@ export const useCw20Balances = (
       forceSignature
     ],
     queryFn: () => fetchCw20Balances(address ?? "", whitelist ?? {}, options, scope),
-    enabled: Boolean(address && whitelist && Object.keys(whitelist).length),
+    enabled: Boolean(address && whitelist && (Object.keys(whitelist).length ||
+      loadActiveBalanceContracts(address, scope.chainId).some(isTerraAddress))),
+    // Previously read amounts are useful for display, never as a fallback for Swap.
+    select: options.showLastKnown ? undefined : rows => rows.filter(row => !row.lastKnown),
     initialData: cachedBalances?.data,
-    initialDataUpdatedAt: cachedBalances?.updatedAt,
+    initialDataUpdatedAt: partial ? 0 : cachedBalances?.updatedAt,
     staleTime: forceSignature ? 30_000 : 2 * 60_000,
     refetchOnMount: true,
     refetchOnWindowFocus: false

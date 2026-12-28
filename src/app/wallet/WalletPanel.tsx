@@ -154,7 +154,10 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
     hasBalanceSnapshot,
     isBalanceError,
     isBalanceLoading,
+    isTokenBalanceError,
+    isTokenBalanceLoading,
     netWorth,
+    retryCw20Whitelist,
     tokenCatalog
   } = useWalletAssets(account?.address)
   const { data: burnTaxRate, isError: burnTaxRateError } = useQuery({
@@ -175,13 +178,14 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
 
   const handleRetryBalances = useCallback(() => {
     if (!account?.address) return
+    void retryCw20Whitelist?.()
     void queryClient.invalidateQueries({
       queryKey: ["wallet", chain.chainId, "balances", account.address]
     })
     void queryClient.invalidateQueries({
       queryKey: ["cw20-balances", chain.chainId, account.address]
     })
-  }, [account?.address, chain.chainId, queryClient])
+  }, [account?.address, chain.chainId, queryClient, retryCw20Whitelist])
 
   const openSendView = useCallback(
     (asset?: WalletAssetRow | WalletPanelAssetSnapshot | SelectedAsset) => {
@@ -293,7 +297,7 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
       : formatUsd(netWorth)
 
   const selectedAssetRow = assetRows.find(
-    (asset) => asset.denom === selectedAsset.denom
+    (asset) => asset.denom === selectedAsset.denom && !asset.balanceReadOnly
   )
   const selectedBalance =
     selectedAssetRow?.amount ?? getBalance(selectedAsset.denom) ?? "0"
@@ -1268,8 +1272,8 @@ const AccountPanel = ({ onNavigationReady, storageKey }: WalletPanelProps & { st
       <WalletPanelAssetList
         accountConnected={Boolean(account)}
         assetRows={filteredAssetRows}
-        isBalanceError={isBalanceError}
-        isBalanceLoading={isBalanceLoading}
+        isBalanceError={isTokenBalanceError}
+        isBalanceLoading={isTokenBalanceLoading}
         onAssetSelect={(asset) => {
           setSelectedAsset({
             symbol: asset.symbol,

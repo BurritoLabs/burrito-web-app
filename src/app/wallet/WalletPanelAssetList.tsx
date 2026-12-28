@@ -96,10 +96,10 @@ export const WalletPanelAssetList = ({
 
     <div className={styles.assetRows}>
       {isBalanceLoading ? (
-        <LoadingAssetRows />
+        assetRows.length ? <div className={styles.assetEmpty}>Loading balances…</div> : <LoadingAssetRows />
       ) : isBalanceError ? (
         <div className={styles.assetEmpty}>
-          <span>Balance data unavailable.</span>
+          <span>{assetRows.length ? "Some balances unavailable." : "Balance data unavailable."}</span>
           <button
             className={styles.assetRetryButton}
             type="button"
@@ -112,7 +112,8 @@ export const WalletPanelAssetList = ({
         <div className={styles.assetEmpty}>
           {accountConnected ? "No assets found" : "Connect a wallet to view assets"}
         </div>
-      ) : (
+      ) : null}
+      {assetRows.length > 0 && (
         assetRows.map((asset) => {
           const hasChange = asset.change !== undefined
           const changeValue = asset.change ?? 0
@@ -120,7 +121,8 @@ export const WalletPanelAssetList = ({
             <div
               key={asset.denom}
               className={styles.assetRow}
-              onClick={() => onAssetSelect(asset)}
+              aria-disabled={asset.balanceReadOnly || undefined}
+              onClick={asset.balanceReadOnly ? undefined : () => onAssetSelect(asset)}
             >
               <div className={styles.assetInfo}>
                 <div

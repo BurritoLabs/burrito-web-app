@@ -13,6 +13,27 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.clearAllMocks() })
 
 describe("CW20 registry resilience", () => {
+  it("isolates malformed legacy rows and only inherits a matching contract logo", async () => {
+    const icon = "https://assets.terra.dev/icon/png/real.png"
+    const verified = { ...token, verificationStatus: "contract_verified" }
+    registry.mockResolvedValue({ cw20: { [contract]: verified }, ibc: {} })
+    const other = "terra1uxk0lgyktspxlen3a2f2dnyclj8gjta2mwg0murwcyxflrlqk4aqey3pqt"
+    const legacy = {
+      broken: null, invalid: { token: 123 }, [other]: { token: contract, symbol: "REAL", icon: "/other.png" },
+      [contract]: { ...token, name: {}, protocol: 123, decimals: 3, icon }
+    }
+    vi.stubGlobal("fetch", vi.fn(async (input: string) => Response.json(
+      input.includes("tokens.json") ? { mainnet: legacy } : { assets: [] }
+    )))
+    const { fetchCw20Whitelist } = await import("../src/app/data/terraAssets")
+    expect(await fetchCw20Whitelist(scope)).toEqual({ [contract]: { ...verified, icon } })
+    legacy[contract].symbol = "CONFLICT"
+    expect((await fetchCw20Whitelist(scope))[contract]).toEqual(verified)
+    registry.mockResolvedValue({ cw20: { [contract]: { ...verified, icon: "/verified.png" } }, ibc: {} })
+    legacy[contract].symbol = "REAL"
+    expect((await fetchCw20Whitelist(scope))[contract]?.icon).toBe("/verified.png")
+  })
+
   it("retains own registry tokens when the legacy source fails", async () => {
     registry.mockResolvedValue({ cw20: { [contract]: token }, ibc: {} })
     vi.stubGlobal("fetch", vi.fn(async () => new Response("unavailable", { status: 503 })))

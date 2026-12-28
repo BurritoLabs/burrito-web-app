@@ -15,6 +15,7 @@ import {
   type CoinBalance
 } from "../data/classic"
 import { useCw20Balances } from "../data/cw20"
+import { walletCw20Directory } from "./walletCw20Directory"
 import { useDexEstimatedPrices, useDirectAnchorDexPrices } from "../data/dexPrices"
 import { fetchMarketDexPairs, fetchMarketPools } from "../data/market"
 import {
@@ -47,6 +48,7 @@ export type WalletAssetRow = {
   name: string
   decimals?: number
   amount: string
+  balanceReadOnly?: boolean
   price?: number
   change?: number
   value?: number
@@ -219,7 +221,7 @@ export const useWalletAssets = (accountAddress?: string) => {
   const balances = balancesQuery.data ?? EMPTY_BALANCES
   const hasBalanceSnapshot = balancesQuery.data !== undefined
   const isBalanceLoading =
-    Boolean(accountAddress) && !hasBalanceSnapshot && balancesQuery.isFetching
+    Boolean(accountAddress) && !hasBalanceSnapshot && (balancesQuery.isFetching || balancesQuery.isPaused)
   const isBalanceError =
     Boolean(accountAddress) && !hasBalanceSnapshot && balancesQuery.isError
 
@@ -261,7 +263,8 @@ export const useWalletAssets = (accountAddress?: string) => {
     [swapRates]
   )
 
-  const { data: cw20WhitelistBase = {} } = useCw20Whitelist()
+  const cw20WhitelistQuery = useCw20Whitelist()
+  const { data: cw20WhitelistBase = {} } = cw20WhitelistQuery
   const { data: launchpadCw20Contracts = [] } = useQuery({
     queryKey: ["wallet", chain.chainId, "launchpad-cw20-contracts"],
     queryFn: async () => {
@@ -281,11 +284,8 @@ export const useWalletAssets = (accountAddress?: string) => {
   const { data: launchpadCw20Whitelist = {} } =
     useResolvedCw20Whitelist(launchpadCw20Contracts)
   const cw20BalanceWhitelist = useMemo(
-    () => ({
-      ...cw20WhitelistBase,
-      ...launchpadCw20Whitelist
-    }),
-    [cw20WhitelistBase, launchpadCw20Whitelist]
+    () => walletCw20Directory(chainKey, cw20WhitelistBase, launchpadCw20Whitelist),
+    [chainKey, cw20WhitelistBase, launchpadCw20Whitelist]
   )
   const nativeDenoms = useMemo(
     () =>
@@ -303,11 +303,12 @@ export const useWalletAssets = (accountAddress?: string) => {
     [balances]
   )
   const { data: ibcWhitelist } = useResolvedIbcWhitelist(ibcDenoms)
-  const { data: cw20BalancesBase = [] } = useCw20Balances(
+  const cw20BalancesQuery = useCw20Balances(
     accountAddress,
     cw20BalanceWhitelist,
-    { forceContracts: launchpadCw20Contracts }
+    { forceContracts: launchpadCw20Contracts, showLastKnown: true }
   )
+  const { data: cw20BalancesBase = [] } = cw20BalancesQuery
   const resolvedCw20Contracts = useMemo(
     () =>
       Array.from(
@@ -319,15 +320,37 @@ export const useWalletAssets = (accountAddress?: string) => {
       ),
     [cw20BalancesBase]
   )
+  // The token list combines bank IBC balances and independently queried CW20s.
+  // A disabled CW20 query may just be waiting for its registry.
+  const tokenQueryFailed = Boolean(accountAddress && (
+    isBalanceError || cw20WhitelistQuery.isError || cw20BalancesQuery.isError
+  ))
+  const isTokenBalanceError = tokenQueryFailed ||
+    cw20BalancesBase.some(token => token.lastKnown && Number(token.balance) > 0)
+  // Initial data can cover only part of the directory. Keep showing those
+  // amounts while the first scan runs, without interrupting routine refreshes.
+  const waitingForCw20Balances = (cw20BalancesQuery.isFetching || cw20BalancesQuery.isPaused) &&
+    (!cw20BalancesQuery.isFetched || !resolvedCw20Contracts.length)
+  const isTokenBalanceLoading = Boolean(accountAddress && !isTokenBalanceError && (
+    isBalanceLoading || cw20WhitelistQuery.isPending || waitingForCw20Balances
+  ))
+  const tokenBalancesIncomplete = isTokenBalanceLoading || isTokenBalanceError
   const { data: cw20Whitelist = cw20WhitelistBase } =
     useResolvedCw20Whitelist(resolvedCw20Contracts)
   const cw20Balances = useMemo(
     () =>
-      cw20BalancesBase.map((token) => ({
-        ...token,
-        ...(cw20Whitelist[token.address.toLowerCase()] ?? {})
-      })),
-    [cw20BalancesBase, cw20Whitelist]
+      cw20BalancesBase.map((token) => {
+        const contract = token.address.toLowerCase()
+        const entry = cw20BalanceWhitelist[contract]
+        const resolved = cw20Whitelist[contract]
+        return {
+          ...token,
+          ...resolved,
+          icon: resolved?.icon ?? (resolved && resolved.symbol !== token.symbol ? undefined : token.icon),
+          supplemental: entry?.source === "wallet-supplement"
+        }
+      }),
+    [cw20BalancesBase, cw20Whitelist, cw20BalanceWhitelist]
   )
 
   const dexAssetMetas = useMemo(() => {
@@ -680,8 +703,6 @@ export const useWalletAssets = (accountAddress?: string) => {
   ])
 
   const assetRows = useMemo<WalletAssetRow[]>(() => {
-    if (isBalanceLoading || isBalanceError) return []
-
     const calcValueFromSwaprate = (
       amount: string,
       denom: string,
@@ -864,7 +885,8 @@ export const useWalletAssets = (accountAddress?: string) => {
       (row) => row.denom === CLASSIC_DENOMS.ustc.coinMinimalDenom
     )
 
-    if (!hasLunc) {
+    const showNativeDefaults = !isBalanceLoading && !isBalanceError
+    if (showNativeDefaults && !hasLunc) {
       const amount = getBalance(CLASSIC_DENOMS.lunc.coinMinimalDenom) ?? "0"
       const unitAmount = toUnitAmount(amount, CLASSIC_DENOMS.lunc.coinDecimals)
       nativeRows.push({
@@ -889,7 +911,7 @@ export const useWalletAssets = (accountAddress?: string) => {
       })
     }
 
-    if (isClassic && !hasUstc) {
+    if (showNativeDefaults && isClassic && !hasUstc) {
       const amount = getBalance(CLASSIC_DENOMS.ustc.coinMinimalDenom) ?? "0"
       const unitAmount = toUnitAmount(amount, CLASSIC_DENOMS.ustc.coinDecimals)
       nativeRows.push({
@@ -925,11 +947,12 @@ export const useWalletAssets = (accountAddress?: string) => {
           name: token.name ?? token.symbol,
           decimals,
           amount: token.balance,
+          balanceReadOnly: Boolean(tokenQueryFailed || isTokenBalanceLoading || token.lastKnown),
           price,
           change: marketStyleChangeByAsset.get(`cw20:${token.address.toLowerCase()}`)?.change,
           value,
           chainCount: 1,
-          whitelisted: true,
+          whitelisted: !token.supplemental,
           isBuyable: false,
           provenanceLabel: token.provenanceLabel,
           originChainId: token.originChainId,
@@ -979,6 +1002,8 @@ export const useWalletAssets = (accountAddress?: string) => {
     nativeWhitelist,
     resolveDexUsdValue,
     swapRateMap,
+    isTokenBalanceLoading,
+    tokenQueryFailed,
     ustcChange,
     ustcPrice
   ])
@@ -1067,8 +1092,10 @@ export const useWalletAssets = (accountAddress?: string) => {
   }, [chain.displayDenom, chain.name, cw20Whitelist, ibcWhitelist, isClassic, nativeWhitelist])
 
   const netWorth = useMemo(
-    () => assetRows.reduce((sum, asset) => sum + (asset.value ?? 0), 0),
-    [assetRows]
+    () => tokenBalancesIncomplete
+      ? undefined
+      : assetRows.reduce((sum, asset) => sum + (asset.value ?? 0), 0),
+    [assetRows, tokenBalancesIncomplete]
   )
 
   return {
@@ -1078,6 +1105,9 @@ export const useWalletAssets = (accountAddress?: string) => {
     hasBalanceSnapshot,
     isBalanceError,
     isBalanceLoading,
+    isTokenBalanceError,
+    isTokenBalanceLoading,
+    retryCw20Whitelist: cw20WhitelistQuery.isError ? cw20WhitelistQuery.refetch : undefined,
     luncPrice,
     netWorth,
     pageCoinRows,

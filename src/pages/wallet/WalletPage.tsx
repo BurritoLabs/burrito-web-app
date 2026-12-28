@@ -37,8 +37,10 @@ const Wallet = () => {
   const [buyModalOpen, setBuyModalOpen] = useState(false)
   const accountAddress = account?.address
 
-  const { assetRows, balances, isBalanceError, isBalanceLoading } =
-    useWalletAssets(accountAddress)
+  const {
+    assetRows, balances, isBalanceError, isBalanceLoading,
+    isTokenBalanceError, isTokenBalanceLoading, retryCw20Whitelist
+  } = useWalletAssets(accountAddress)
   const hiddenTokenSet = useMemo(() => new Set(hiddenTokens), [hiddenTokens])
   const { visibleCoinRows: filteredCoinRows, visibleTokenRows: filteredTokenRows } =
     useWalletAssetVisibility({
@@ -62,13 +64,14 @@ const Wallet = () => {
 
   const handleRetryBalances = useCallback(() => {
     if (!accountAddress) return
+    void retryCw20Whitelist?.()
     void queryClient.invalidateQueries({
       queryKey: ["wallet", chain.chainId, "balances", accountAddress]
     })
     void queryClient.invalidateQueries({
       queryKey: ["cw20-balances", chain.chainId, accountAddress]
     })
-  }, [accountAddress, chain.chainId, queryClient])
+  }, [accountAddress, chain.chainId, queryClient, retryCw20Whitelist])
 
   const handleSendAsset = useCallback((asset: WalletAsset) => {
     if (asset.decimals === undefined) return
@@ -127,8 +130,8 @@ const Wallet = () => {
 
           <TokensSection
             hasAccount={Boolean(account)}
-            isError={isBalanceError}
-            isLoading={isBalanceLoading}
+            isError={isTokenBalanceError}
+            isLoading={isTokenBalanceLoading}
             hideLowBalance={hideLowBalance}
             onRetry={handleRetryBalances}
             onSendAsset={handleSendAsset}

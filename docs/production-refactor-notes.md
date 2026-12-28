@@ -1,5 +1,12 @@
 # Production Refactor Notes
 
+## CW20 wallet maintenance candidate — 2026-12-28
+
+- Wallet-only discovery in `walletCw20Directory.ts` and `useWalletAssets.ts`: 5 additional columbus-5 and 8 phoenix-1 addresses. Not a verified list, a pair list, or a source of prices. Existing registry and launch entries win. Skip a conflicting symbol or address; respect user hiding. No new upstream JS is loaded by the app.
+- To review an update, compare all Burrito registry pages per chain, Terra's `cw20/tokens.json`, and the existing Phoenix Cosmos list against [Hexxagon Classic](https://github.com/hexxagon-io/chain-registry/blob/main/cw20/tokens/mainnet/terra.js) and [Terra](https://github.com/hexxagon-io/chain-registry/blob/main/cw20/tokens/mainnet/terra2.js). This snapshot used Git blobs `97aa72ba058dd6716ab2c537121499b8b218844b` and `dd1db04ca16277dcd1ee691f68e26c414094bbb1`. Parse data only. Exclude IBC/factory rows and duplicates. Verify the LCD network, Bech32 address, matching symbol and decimals, positive supply and no ticker collision. Recheck with public CW20 token_info, never a customer account. Of 69 candidates, 13 met this import policy. Review manually before changing the snapshot.
+- `terraAssets.ts` isolates malformed legacy entries and retains a missing icon only from the same chain, contract and exact ticker. `cw20.ts` distinguishes missing contracts from explicit zero, expires misses individually and keeps prior timestamps. Wallet page and drawer distinguish outstanding/failed reads from an empty wallet. Last-known rows after a failed scan are display-only, excluded from the Swap selector fallback. No changes to signatures, fees, connectors, user preferences, contract messages or broadcast.
+- Regression: walletCw20Directory, cw20RegistryResilience, cw20BalanceIntegrity, walletFinancialAccuracy, and desktop/mobile financial-accuracy fixtures. Keep the old production build available; this change needs no database, API or storage migration.
+
 ## First-party iPhone browser login — 2026-12-28
 
 - Enable the read-only connector in production on app.burrito.money only. The phone link and desktop QR carry a single-use request identifier, not the PIN or browser secret.

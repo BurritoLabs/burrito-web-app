@@ -967,7 +967,7 @@ export const fetchCw20Whitelist = async (scope = getAssetChainScope()) => {
   ])
   const data = legacy.status === "fulfilled" ? legacy.value : {}
   const verified = registry.status === "fulfilled" ? registry.value : { cw20: {} }
-  const supplemental = cosmos.status === "fulfilled" ? cosmos.value.cw20 : {}
+  const supplemental: Record<string, Cw20Token> = cosmos.status === "fulfilled" ? cosmos.value.cw20 : {}
   // Registry helpers currently return empty maps on transport failure. Only
   // actual remote CW20 entries prove usable coverage when legacy failed.
   if (legacy.status === "rejected" &&
@@ -978,26 +978,38 @@ export const fetchCw20Whitelist = async (scope = getAssetChainScope()) => {
   const tokens = pickChainAssets(data, scope.name, scope.chainId) ?? {}
   const mapped = Object.entries(tokens).reduce<Record<string, Cw20Token>>((acc, entry) => {
     const [key, token] = entry
-    const address = (token.token || key).toLowerCase()
-    if (!isTerraAddress(address)) return acc
+    // One malformed upstream row must not suppress the whole wallet registry.
+    if (!token || typeof token !== "object" || Array.isArray(token)) return acc
+    const raw = token.token ?? key
+    if (typeof raw !== "string" || !isTerraAddress(raw)) return acc
+    const address = raw.trim().toLowerCase()
+    if (isTerraAddress(key) && key.trim().toLowerCase() !== address) return acc
     const fallbackSymbol = `CW20-${address.slice(6, 12).toUpperCase()}`
-    const symbol = resolveSafeDisplaySymbol(token.symbol, fallbackSymbol)
+    const symbol = resolveSafeDisplaySymbol(typeof token.symbol === "string" ? token.symbol : undefined, fallbackSymbol)
 
     const parsedDecimals = Number(token.decimals)
     acc[address] = {
       token: address,
       symbol,
-      name: resolveSafeDisplayName(token.name, symbol),
-      protocol: token.protocol?.trim() || undefined,
-      icon: sanitizeAssetIconUrl(token.icon),
+      name: resolveSafeDisplayName(typeof token.name === "string" ? token.name : undefined, symbol),
+      protocol: typeof token.protocol === "string" ? token.protocol.trim() || undefined : undefined,
+      icon: typeof token.icon === "string" ? sanitizeAssetIconUrl(token.icon) : undefined,
       decimals: Number.isFinite(parsedDecimals) ? parsedDecimals : 6
     }
     return acc
   }, {})
-  const merged = includeTrustedCw20Tokens(
-    { ...mapped, ...supplemental, ...verified.cw20 },
-    scope.chainKey
-  )
+  // Keep the higher-priority record intact. A missing logo can only fall back
+  // to the same chain, same contract and same symbol, never a ticker lookup.
+  const sources: Record<string, Cw20Token>[] = [supplemental, verified.cw20]
+  for (const source of sources) {
+    for (const [address, token] of Object.entries(source)) {
+      const previous = mapped[address]
+      mapped[address] = !token.icon && previous?.icon && previous.symbol === token.symbol
+        ? { ...token, icon: previous.icon }
+        : token
+    }
+  }
+  const merged = includeTrustedCw20Tokens(mapped, scope.chainKey)
   return Object.fromEntries(
     Object.entries(merged).filter(([, token]) => Boolean(token.symbol && token.token))
   )
