@@ -20,6 +20,7 @@ const PRICE_CACHE_KEY = "burritoPriceCache"
 const PRICE_CACHE_TTL_MS = 5 * 60 * 1000
 const PRICE_REFRESH_AGE_MS = PRICE_CACHE_TTL_MS - 30_000
 const MAX_SERVER_CLOCK_LEAD_MS = 5_000
+const MAX_DEVICE_CLOCK_SKEW_MS = 30_000
 const PROVIDER_TIMEOUT_MS = 5_000
 const keys = ["luna", "lunc", "ustc"] as const
 const record = (value: unknown): Record<string, unknown> =>
@@ -123,6 +124,35 @@ const paprikaEntry = (value: unknown) => {
   })
 }
 
+const readSharedPrices = async (value: unknown): Promise<PriceMap> => {
+  const received = Date.now()
+  const source = record(value)
+  const meta = record(source._meta)
+  const asOf = finite(meta.asOf)
+  if (asOf === undefined || asOf <= received + MAX_SERVER_CLOCK_LEAD_MS) {
+    return priceMap(value, "server")
+  }
+  // Confirm a slow device independently. Never trust the quote's own clock,
+  // change device time, or adjust timestamps read from local storage.
+  if (asOf > received + MAX_DEVICE_CLOCK_SKEW_MS || typeof meta.stale !== "boolean" ||
+      typeof location === "undefined" || location.protocol !== "https:") return {}
+  const response = await fetch("/", {
+    method: "HEAD", credentials: "omit", redirect: "error", cache: "no-store",
+    signal: AbortSignal.timeout(1_200)
+  })
+  const end = Date.now()
+  const date = Date.parse(response.headers.get("date") ?? "")
+  const minOffset = date - end
+  const maxOffset = date + 1_000 - received // HTTP Date has whole-second precision.
+  if (!response.ok || Number(response.headers.get("age")) !== 0 || !Number.isFinite(date) ||
+      end < received || end - received > 1_200 || minOffset <= MAX_SERVER_CLOCK_LEAD_MS ||
+      maxOffset > MAX_DEVICE_CLOCK_SKEW_MS || asOf > received + minOffset + MAX_SERVER_CLOCK_LEAD_MS) return {}
+  // Bound freshness at the original receipt time, accounting for the full round trip.
+  return priceMap({
+    ...source, _meta: { ...meta, asOf: Math.min(received, asOf - maxOffset) }
+  }, "server")
+}
+
 const loadPrices = async (): Promise<PriceMap> => {
   const result: PriceMap = {}
   // Standard builds must still prefer our shared cache when no override is set.
@@ -130,7 +160,7 @@ const loadPrices = async (): Promise<PriceMap> => {
   const service = BURRITO_REGISTRY_API_URL ||
     (import.meta.env.DEV ? "/burrito-api" : "https://api.burrito.money")
   try {
-    const shared = priceMap(await requestJson(`${service}/v1/finder/prices?display=1`), "server")
+    const shared = await readSharedPrices(await requestJson(`${service}/v1/finder/prices?display=1`))
     // Never mix a delayed quote with live fallback assets.
     if (!shared._meta?.stale || complete(shared)) Object.assign(result, shared)
   } catch { /* Continue with public providers. */ }

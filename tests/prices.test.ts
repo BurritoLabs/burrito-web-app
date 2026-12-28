@@ -56,6 +56,78 @@ describe("price provider fallbacks", () => {
     expect(getCachedPrices()).toBeUndefined()
   })
 
+  it("checks a slow device against the site once, without extending the quote lifetime", async () => {
+    vi.useFakeTimers()
+    const now = 1_800_000_000_000
+    vi.setSystemTime(now)
+    vi.stubGlobal("location", { protocol: "https:" })
+    const snapshot = { ...validPrices, _meta: { asOf: now + 9_500, stale: false } }
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes("/v1/finder/prices")) return json(snapshot)
+      if (url === "/") return new Response(null, { headers: { Date: new Date(now + 10_000).toUTCString() } })
+      return new Response(null, { status: 429 })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    const [prices, concurrent] = await Promise.all([fetchPrices(), refreshPrices()])
+    expect(prices).toEqual({ ...validPrices, _meta: { asOf: now - 1_500, stale: false } })
+    expect(concurrent).toEqual(prices)
+    expect(await fetchPrices()).toEqual(prices)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenLastCalledWith("/", expect.objectContaining({
+      method: "HEAD", credentials: "omit", cache: "no-store", redirect: "error"
+    }))
+    vi.advanceTimersByTime(298_500)
+    expect(getCachedPrices()).toBeUndefined()
+  })
+
+  it.each([0, 3_000, 45_000, null])("rejects an unconfirmed clock offset (%s)", async offset => {
+    vi.useFakeTimers()
+    const now = 1_800_000_000_000
+    vi.setSystemTime(now)
+    vi.stubGlobal("location", { protocol: "https:" })
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/v1/finder/prices")) return json({
+        ...validPrices, _meta: { asOf: now + 9_500, stale: false }
+      })
+      if (url === "/") return new Response(null, {
+        headers: offset === null ? {} : { Date: new Date(now + offset).toUTCString() }
+      })
+      return new Response(null, { status: 429 })
+    }))
+    await expect(fetchPrices()).rejects.toThrow("Current prices are unavailable")
+    expect(getCachedPrices()).toBeUndefined()
+  })
+
+  it.each(["cached", "failed", "slow", "ahead", "timeout"])(
+    "still uses fallback quotes when the time check is %s", async scenario => {
+      vi.useFakeTimers()
+      const now = 1_800_000_000_000
+      vi.setSystemTime(now)
+      vi.stubGlobal("location", { protocol: "https:" })
+      const fetchMock = vi.fn(async (url: string) => {
+        if (url.includes("/v1/finder/prices")) return json({
+          ...validPrices, _meta: { asOf: now + (scenario === "ahead" ? 15_001 : 9_500), stale: false }
+        })
+        if (url === "/") {
+          if (scenario === "timeout") throw new DOMException("Timeout", "TimeoutError")
+          if (scenario === "slow") vi.advanceTimersByTime(1_201)
+          return new Response(null, {
+            status: scenario === "failed" ? 503 : 200,
+            headers: { Date: new Date(now + 10_000).toUTCString(), Age: scenario === "cached" ? "10" : "0" }
+          })
+        }
+        if (url.includes("/simple/price")) return json({
+          "terra-luna-2": { usd: 0.2 }, "terra-luna": validPrices.lunc, terrausd: validPrices.ustc
+        })
+        return new Response(null, { status: 429 })
+      })
+      vi.stubGlobal("fetch", fetchMock)
+      expect((await fetchPrices()).luna?.usd).toBe(0.2)
+      expect(getCachedPrices()?.data.luna?.usd).toBe(0.2)
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    }
+  )
+
   it("keeps stale flags and rejects larger leads and future-dated local entries", async () => {
     vi.useFakeTimers()
     const now = Date.now()

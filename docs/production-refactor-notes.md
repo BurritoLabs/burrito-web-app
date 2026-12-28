@@ -1,5 +1,11 @@
 # Production Refactor Notes
 
+## Display price clock check — 2026-12-28
+
+- In `src/app/data/prices.ts`, a complete fresh response could be discarded if the device clock lagged the web/API clocks by about 10 s. Wallet and Swap would then query rate-limited public providers. For a shared quote ahead by more than 5 s and at most 30 s, check the site's own HTTPS date using a time-limited, uncached, credential-free HEAD to `/`. No time request for ordinary quotes or cached data.
+- Reject an unconfirmed offset. Account for the round trip and HTTP Date granularity; retain the 5 s quote tolerance against the confirmed clock, the stale flag and 5 min expiry. No system clock changes, new services, transaction amounts, signing or broadcast changes.
+- `tests/prices.test.ts` covers shared concurrent reads, expiry and fallback on bad, slow, cached or unavailable time responses. Browser checks use controlled display data only.
+
 ## Classic CW20 optional logo read — 2026-12-28
 
 - Both configured Classic LCDs return HTTP 500 for BTEST's unsupported `marketing_info` (cw20_legacy, code 3, no admin), but HTTP 200 for `token_info`. In `src/app/data/terraAssets.ts` omit only this optional query for the exact columbus-5 contract. Do not infer capabilities from a ticker or add the token to the trusted list.
