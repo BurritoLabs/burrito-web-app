@@ -1,5 +1,10 @@
 # Production Refactor Notes
 
+## Classic CW20 optional logo read — 2026-12-28
+
+- Both configured Classic LCDs return HTTP 500 for BTEST's unsupported `marketing_info` (cw20_legacy, code 3, no admin), but HTTP 200 for `token_info`. In `src/app/data/terraAssets.ts` omit only this optional query for the exact columbus-5 contract. Do not infer capabilities from a ticker or add the token to the trusted list.
+- `tests/terraAssets.test.ts` checks metadata, primary-node failure and backup reads, and logo lookup on Phoenix. Balance requests, endpoint policy, caches, signing and broadcast are unchanged.
+
 ## CW20 wallet maintenance candidate — 2026-12-28
 
 - Wallet-only discovery in `walletCw20Directory.ts` and `useWalletAssets.ts`: 5 additional columbus-5 and 8 phoenix-1 addresses. Not a verified list, a pair list, or a source of prices. Existing registry and launch entries win. Skip a conflicting symbol or address; respect user hiding. No new upstream JS is loaded by the app.

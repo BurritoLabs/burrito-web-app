@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { CLASSIC_CHAIN_CONFIG, CLASSIC_READ_ENDPOINTS_CONFIG, LUNA_CHAIN_CONFIG } from "../src/app/config/chainConfig"
 import {
   fetchCw20TokenInfos,
   fetchResolvedIbcMetadataBatch,
@@ -335,6 +336,41 @@ describe("Terra asset registry selection", () => {
       name: "Juris Protocol",
       icon: "/tokens/juris.webp"
     })
+  })
+
+  it("omits only the unsupported Classic BTEST logo query and still fails over token_info", async () => {
+    const contract = "terra1dut9t6cglr2ns2gherm7dtwk3u05xtz0gqan8a7j0ehtkqkdefws7g20e4"
+    const [primary, secondary] = CLASSIC_READ_ENDPOINTS_CONFIG.lcd
+    const path = `/cosmwasm/wasm/v1/contract/${contract}/smart/`
+    const info = path + btoa(JSON.stringify({ token_info: {} }))
+    const requests: string[] = []
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      requests.push(url)
+      if (url === primary + info) return new Response("Unavailable", { status: 500 })
+      if (url.endsWith(info)) {
+        return Response.json({ data: { name: "Burrito Test", symbol: "BTEST", decimals: 6 } })
+      }
+      return Response.json({ data: { logo: { url: "/tokens/on-chain.svg" } } })
+    }))
+
+    const classic = await fetchCw20TokenInfos(
+      [contract], {}, { ...CLASSIC_CHAIN_CONFIG, chainKey: "lunc" }, { skipFinder: true }
+    )
+    expect(requests).toEqual([primary + info, secondary + info])
+    expect(classic[contract]).toMatchObject({
+      name: "Burrito Test", symbol: "BTEST", decimals: 6, decimalsVerified: true
+    })
+    expect(classic[contract].icon).toBeUndefined()
+    expect(includeTrustedCw20Tokens({}, "lunc")[contract]).toBeUndefined()
+
+    const phoenix = await fetchCw20TokenInfos(
+      [contract], {}, { ...LUNA_CHAIN_CONFIG, chainKey: "luna" }, { skipFinder: true }
+    )
+    expect(requests.slice(2)).toEqual([
+      LUNA_CHAIN_CONFIG.lcd + info,
+      LUNA_CHAIN_CONFIG.lcd + path + btoa(JSON.stringify({ marketing_info: {} }))
+    ])
+    expect(phoenix[contract].icon).toBe("/tokens/on-chain.svg")
   })
 
   it("skips marketing_info when a sanitized fallback icon is already available", async () => {

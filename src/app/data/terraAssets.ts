@@ -1133,7 +1133,11 @@ export const fetchCw20TokenInfos = async (
               getLocalCw20TokenOverride(contract, scope.chainKey)?.icon
             )
         )
-        if (!options.skipMarketing && !hasUsableFallbackIcon) {
+        // Classic BTEST (code 3, no admin) predates marketing_info. Every LCD
+        // returns HTTP 500 for this query, but token_info and balances work.
+        const lacksMarketingInfo = scope.chainId === "columbus-5" &&
+          contract === "terra1dut9t6cglr2ns2gherm7dtwk3u05xtz0gqan8a7j0ehtkqkdefws7g20e4"
+        if (!options.skipMarketing && !hasUsableFallbackIcon && !lacksMarketingInfo) {
           try {
             const marketingQuery = btoa(JSON.stringify({ marketing_info: {} }))
             const marketingResponse = await fetchWithEndpointFallback(
