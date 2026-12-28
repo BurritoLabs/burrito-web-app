@@ -170,7 +170,8 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
   const choices = connectors
     .filter(({ id, available, type }) => {
       // An unavailable in-app bridge isn't a second way to connect an iPhone.
-      if (allowPhone && id === "burrito-native" && !available) return false
+      if ((allowPhone || connectorId === "burrito-phone") && id === "burrito-native" && !available)
+        return false
       return !inApp || type !== "extension" || available
     })
     .sort((a, b) => Number(b.available) - Number(a.available))
@@ -207,7 +208,7 @@ const ConnectModal = ({ open, onClose }: ConnectModalProps) => {
 
         {account ? (
           <>
-            <div className={styles.connected}>
+            <div className={styles.connected} data-phone-login={connectorId === "burrito-phone" || undefined}>
               <div className={styles.connectedInfo}>
                 <span className={styles.connectedIcon}>{walletBadge}</span>
                 <div className={styles.connectedText}>

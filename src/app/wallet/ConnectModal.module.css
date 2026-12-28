@@ -212,6 +212,21 @@
   flex-shrink: 0;
 }
 
+/* The read-only scope must remain visible alongside the account name. */
+.connected[data-phone-login] {
+  flex-wrap: wrap;
+}
+
+.connected[data-phone-login] .connectedInfo {
+  flex-basis: 185px;
+}
+
+.connected[data-phone-login] .connectedName {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
 .connectedAddress {
   font-size: var(--font-size);
   color: var(--bui-color-text-secondary);

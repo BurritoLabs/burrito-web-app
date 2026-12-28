@@ -160,7 +160,19 @@ for (const { decision, dropResponse } of [
       await expect(dialog.getByRole("button", { name: /Connect with iPhone/ })).toBeEnabled()
     } else {
       await expect(dialog.getByText("Connected", { exact: true })).toBeVisible()
-      await expect(dialog.getByText("Burrito Wallet · Read only", { exact: true })).toBeVisible()
+      const label = dialog.getByText("Burrito Wallet · Read only", { exact: true })
+      await expect(label).toBeVisible()
+      await expect(dialog.getByRole("button", { name: /Burrito Wallet Mobile/ })).toHaveCount(0)
+      if (!dropResponse && test.info().project.use.isMobile) {
+        for (const width of [440, 390, 320]) {
+          await page.setViewportSize({ width, height: 667 })
+          await expect.poll(() => label.evaluate(el =>
+            Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight)
+          )).toBeLessThanOrEqual(1)
+          await expect(dialog.getByRole("button", { name: "Disconnect", exact: true })).toBeInViewport()
+          await page.screenshot({ path: test.info().outputPath(`connected-${width}.png`), animations: "disabled" })
+        }
+      }
       await expect(dialog.getByRole("link", { name: "View account address" })).toHaveAttribute("href", new RegExp(address))
       await dialog.getByRole("button", { name: "Disconnect", exact: true }).click()
       await expect(dialog.getByRole("button", { name: /Connect with iPhone/ })).toBeEnabled()
