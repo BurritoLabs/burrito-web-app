@@ -8,7 +8,7 @@ const Privacy = () => (
     <article className={styles.policy}>
       <header className={styles.intro}>
         <p className={styles.updated}>
-          Last updated: <time dateTime="2026-12-18">December 18, 2026</time>
+          Last updated: <time dateTime="2026-12-29">December 29, 2026</time>
         </p>
         <p>
           Burrito is a non-custodial wallet and blockchain interface provided by
@@ -43,6 +43,31 @@ const Privacy = () => (
         <p>
           You are responsible for keeping your recovery phrase safe. Burrito
           Labs cannot recover it, reset it, or reverse a blockchain transaction.
+        </p>
+      </section>
+
+      <section>
+        <h2>Using the iOS wallet with a browser</h2>
+        <p>
+          With your permission, the iOS wallet reads recipient addresses and
+          login QR codes on your device. The scanner does not upload camera
+          images. The decoded address or login request can be used in the
+          steps described here.
+        </p>
+        <p>
+          To sign in to app.burrito.money by QR code or link, your browser
+          requests a temporary pairing for the selected network. Checking or
+          declining the request sends its ID to Burrito&apos;s API. Approving
+          sends the request ID, six-digit pairing code, public wallet address,
+          public key and a one-time login signature. The browser receives your
+          address and network for read-only access. This login does not
+          authorize spending. Expiry does not erase information the browser
+          already received.
+        </p>
+        <p>
+          This is different from connecting to the web app inside the wallet.
+          The embedded app can receive public account details and, after a
+          separate transaction approval, signed transaction data to broadcast.
         </p>
       </section>
 
@@ -193,6 +218,13 @@ const Privacy = () => (
           activity stays on your device.
         </p>
         <p>
+          To estimate network fees before you approve a transaction, the iOS
+          wallet can send an unsigned simulation to a node. It may include
+          your public key, account address, recipient, amount, memo and
+          proposed actions. Cancelling before signing does not recall a
+          simulation already sent. A simulation does not move funds.
+        </p>
+        <p>
           The extension&apos;s Terra Classic asset-price queries send the
           identifiers of the assets being priced, selected from queried or
           tracked wallet assets, to Burrito&apos;s API. These queries omit the
@@ -222,14 +254,19 @@ const Privacy = () => (
       <section>
         <h2>Retention and your choices</h2>
         <p>
-          To check a pending transaction after an interruption, the mobile app
-          can save one extra record on this device: the network, start time and
-          public transaction hash. It contains no signature or wallet address.
-          The app can use this record for up to 24 hours to check the original
-          network. It does not sign or send the transaction again. The app
-          clears the record when the result is known or you confirm you have
-          checked it yourself. Expired records are removed the next time the
-          wallet loads. This record is separate from local diagnostics.
+          To check transaction status after an interruption, the iOS wallet
+          can save your public address and up to 100 unresolved transaction
+          records per wallet in the device Keychain. They include the network,
+          transaction hash, action label and signing time. They may also
+          include a sequence number and block limit, but not the signature,
+          signed transaction or memo. Checking status does not sign or send
+          the transaction again.
+        </p>
+        <p>
+          Unresolved records can remain for more than 24 hours, until the
+          wallet records a result or clears the records. Removing a wallet
+          starts cleanup of its local records. Clearing local diagnostics
+          does not clear this transaction list.
         </p>
         <p>
           The web app keeps up to 50 recent transaction diagnostic records in
@@ -263,8 +300,9 @@ const Privacy = () => (
         <p>
           Mobile secure-storage retention depends on the operating system.
           Uninstalling the app alone is not a guarantee that every protected
-          record is deleted. Use the mobile app&apos;s authenticated Remove
-          wallet action to remove its protected wallet secret. This does not
+          record is deleted. On iOS, choose “Remove or replace wallet”, then
+          “Remove from this device” and authenticate to remove the protected
+          wallet secret from this device. This does not
           clear the embedded web app&apos;s separate website storage or cache.
           Local wallet removal cannot delete public
           blockchain records or establish deletion of any API, node, or Finder
