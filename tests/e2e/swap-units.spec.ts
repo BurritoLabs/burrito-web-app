@@ -38,6 +38,8 @@ test("Swap only resolves selected contracts and does not guess missing units", a
   await expect.poll(() => [...checked]).toEqual([contract])
   await expect(page.getByRole("button", { name: "Max", exact: true })).toBeEnabled()
   await expect(page.getByText(/Token units not verified/)).toHaveCount(0)
+  await page.getByPlaceholder("0.00").fill("0.000002")
+  await expect(page.getByTestId("swap-fee")).toContainText("0.50% · 0.00000001")
   expect([...traced]).toEqual([hash])
   expect([...bank]).toEqual([])
   await swap("native:unew")

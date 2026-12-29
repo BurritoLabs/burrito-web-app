@@ -69,7 +69,7 @@ describe("revenue fee distribution", () => {
     })
   })
 
-  it("collects the full 0.2% fee for unsupported native and CW20 assets", () => {
+  it("collects the full calculated fee for unsupported native and CW20 assets", () => {
     const nativePlan = buildSwapRevenueDistribution({
       amount: 2_000n,
       asset: { type: "native", denom: "ibc/ABC" },

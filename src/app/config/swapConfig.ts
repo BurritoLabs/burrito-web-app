@@ -1,16 +1,3 @@
-const DEFAULT_PLATFORM_FEE_BPS = 20n
-const MAX_PLATFORM_FEE_BPS = 100n
-
-const parseFeeBps = (value: string | undefined) => {
-  const trimmed = value?.trim()
-  if (!trimmed || !/^\d+$/.test(trimmed)) return DEFAULT_PLATFORM_FEE_BPS
-  const parsed = BigInt(trimmed)
-  if (parsed < 0n || parsed > MAX_PLATFORM_FEE_BPS) {
-    return DEFAULT_PLATFORM_FEE_BPS
-  }
-  return parsed
-}
-
 export const GAS_PRICE_MICRO_LUNC = 28.325
 export const FALLBACK_GAS_NATIVE_SWAP = 220_000
 // A CW20 swap can execute both the token send hook and the pair contract. The
@@ -23,9 +10,9 @@ export const FALLBACK_GAS_CW20_FEE = 120_000
 export const SWAP_GAS_ADJUSTMENT = 1.6
 export const SWAP_FALLBACK_GAS_ADJUSTMENT = 1.25
 export const SWAP_MEMO = "Swapped via Burrito Swap"
-export const PLATFORM_FEE_BPS = parseFeeBps(
-  import.meta.env.VITE_SWAP_PLATFORM_FEE_BPS
-)
+// These are exact signing policies, not slippage settings or deployment knobs.
+export const PLATFORM_FEE_BPS = 50n
+export const LEGACY_NATIVE_FEE_BPS = 20n
 export const DEFAULT_SLIPPAGE_BPS = 50n
 export const SLIPPAGE_OPTIONS = [
   { label: "0.1%", bps: 10n },

@@ -132,7 +132,6 @@ Station source lineage, and Mobile migration gates are documented in:
 All variables are optional unless the related production feature is enabled.
 
 ```bash
-VITE_SWAP_PLATFORM_FEE_BPS=
 VITE_WEB_FEE_COLLECTOR_ADDRESS=
 VITE_WEB_FEE_CONFIRM_URL=
 VITE_WALLETCONNECT_PROJECT_ID=
@@ -150,8 +149,12 @@ Terra launchpad production addresses are bundled defaults. Chain-specific
 environment variables override the bundled values. Terra Classic LP locking
 and registry publishing remain disabled when its addresses are not configured.
 
-Swap platform fees charge 0.2% of every supported swap input, including native,
-IBC, and CW20 assets. LUNC, USTC, LUNA, and launchpad creation fees are split 5%
+Swap deducts 0.5% (50 bps, rounded down in base units) once from the input,
+including native, IBC, and CW20 assets. Legacy embedded wallets without the
+50 bps signing capability still quote 0.2%. The old VITE_SWAP_PLATFORM_FEE_BPS
+override no longer applies. Publish the Web terms and compatible client before
+distributing the native update. Never retry a rejected signature at a new rate.
+LUNC, USTC, LUNA, and launchpad creation fees are split 5%
 to burn, 5% to the community pool, 5% to the Classic oracle pool or Terra
 network rewards, and 85% to the dedicated collector. Other swap assets are sent
 in full to the collector because CW20 assets cannot be represented as Cosmos

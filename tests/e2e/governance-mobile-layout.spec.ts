@@ -85,6 +85,7 @@ for (const [route, heading] of [
   ["/rewards", "Withdraw rewards"],
   ["/commission", "Withdraw commission"],
   ["/privacy", "Privacy Policy"],
+  ["/terms", "Terms of Use"],
   ["/missing-portrait-route", "404"],
   ["/proposal/new", "New proposal"],
   ["/proposal/99001", "Proposal details"]
@@ -107,6 +108,20 @@ for (const [route, heading] of [
     }
   })
 }
+
+test("mobile menu opens /terms without a wallet and links back to privacy", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto("/privacy")
+  await page.getByRole("button", { name: "Open menu" }).click()
+  await page.getByRole("link", { name: "Terms of Use", exact: true }).click()
+  await expect(page).toHaveURL(/\/terms$/)
+  await expect(page).toHaveTitle("Terms of Use | Burrito")
+  await expect(page.getByRole("heading", { name: "Terms of Use", exact: true })).toBeVisible()
+  await expect(page.locator("#swap-fees")).toContainText("0.5%")
+  await page.getByRole("article").getByRole("link", { name: "Privacy Policy" }).click()
+  await expect(page).toHaveURL(/\/privacy$/)
+  await expect(page.getByRole("heading", { name: "Privacy Policy", exact: true })).toBeVisible()
+})
 
 test("mobile market pair centers its chart and overview outside the Wallet strip", async ({ page }) => {
   const pair = "terra1m6ywlgn6wrjuagcmmezzz2a029gtldhey5k552"

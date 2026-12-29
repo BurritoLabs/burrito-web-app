@@ -13,7 +13,8 @@ const routes = [
   ["/gov", "Governance"],
   ["/nft", "NFT"],
   ["/contract", "Contract"],
-  ["/privacy", "Privacy Policy"]
+  ["/privacy", "Privacy Policy"],
+  ["/terms", "Terms of Use"]
 ] as const
 
 const themes = ["light", "dark"] as const
@@ -91,8 +92,7 @@ const overlapArea = (left: HeaderControl, right: HeaderControl) =>
   Math.max(0, Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top))
 
 for (const theme of themes) {
-  // Each route gets the existing 30-second budget. Eleven navigations plus
-  // eleven Axe scans must not compete for a single page's timeout on CI.
+  // Give each navigation and Axe scan an independent timeout.
   for (const [path, heading] of routes) {
     test(`${theme} ${heading} passes visual and accessibility gates`, async ({
       page

@@ -1,5 +1,7 @@
 import { amountInputError } from "../../app/utils/transactionAmount"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Link } from "react-router-dom"
+import { swapFeeBps, swapInputAmounts } from "../../app/swap/platformFee"
 import { priceRefreshOptions } from "../../app/data/prices"
 import { useQuery } from "@tanstack/react-query"
 import { signAndConfirmOnce } from "../../app/tx/signAndConfirmOnce"
@@ -64,7 +66,6 @@ import {
   FALLBACK_GAS_CW20_SWAP,
   FALLBACK_GAS_NATIVE_FEE,
   FALLBACK_GAS_NATIVE_SWAP,
-  PLATFORM_FEE_BPS,
   SLIPPAGE_OPTIONS,
   SWAP_FALLBACK_GAS_ADJUSTMENT,
   SWAP_GAS_ADJUSTMENT,
@@ -611,6 +612,7 @@ const estimateSwapFee = async ({
 }
 
 const signAndBroadcastSwapFast = async ({
+  beforeSign,
   client,
   chainId,
   fallbackGas,
@@ -630,10 +632,11 @@ const signAndBroadcastSwapFast = async ({
   networkRewardFee: bigint
   signerAddress: string
   onPhase: Parameters<typeof signAndConfirmOnce>[0]["onPhase"]
+  beforeSign: () => void
 }) => {
   const standardFee = await estimateSwapFee({ client, fallbackGas, feeDenom, gasPrice, messages, signerAddress })
   const fee = applyLunaNetworkRewardFee(standardFee, feeDenom, networkRewardFee)
-  return signAndConfirmOnce({ client, signerAddress, messages, fee, memo: SWAP_MEMO, chainId, onPhase })
+  return signAndConfirmOnce({ client, signerAddress, messages, fee, memo: SWAP_MEMO, chainId, onPhase, beforeSign })
 }
 
 const getAmountDensity = (value?: string) => {
@@ -644,6 +647,8 @@ const getAmountDensity = (value?: string) => {
   if (text.length >= 10 || digits >= 8) return "compact" as const
   return "default" as const
 }
+
+const ConnectModal = lazy(() => import("../../app/wallet/ConnectModal"))
 
 const SwapPanel = ({
   defaultFromAssetId,
@@ -720,6 +725,7 @@ const SwapPanel = ({
   const [feeDisplay, setFeeDisplay] = useState("--")
   const [submitLoading, setSubmitLoading] = useState(false)
   const [submitError, setSubmitError] = useState<string>()
+  const [connectOpen, setConnectOpen] = useState(false)
   const [lastTxHash, setLastTxHash] = useState<string>()
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [pickerTarget, setPickerTarget] = useState<"from" | "to" | null>(null)
@@ -1217,14 +1223,16 @@ const SwapPanel = ({
   const autoDistributionSupported =
     fromAsset.type === "native" &&
     isSupportedRevenueAsset(chainKey, fromAsset.denom)
-  const platformFeeMicro = useMemo(
-    () => (amountInMicro * PLATFORM_FEE_BPS) / 10_000n,
-    [amountInMicro]
-  )
-  const swapAmountMicro = useMemo(
-    () => amountInMicro - platformFeeMicro,
-    [amountInMicro, platformFeeMicro]
-  )
+  const platformFeeBps = swapFeeBps(connectorId)
+  const { fee: platformFeeMicro, offer: swapAmountMicro } =
+    swapInputAmounts(amountInMicro, platformFeeBps)
+  const networkRewardFee = chainKey === "luna" && autoDistributionSupported
+    ? splitRevenueFee(platformFeeMicro).networkRewards
+    : 0n
+  // The embedded signer reviews one pair message or a trusted atomic router.
+  // Web two-hop routes are separate pair messages, not an atomic router call.
+  const nativeSigner = connectorId === "burrito-native"
+  const unsupportedNativeInput = nativeSigner && fromAsset.type === "native" && !autoDistributionSupported
 
   const { data: prices } = useQuery({
     queryKey: ["prices", chain.chainId],
@@ -1306,18 +1314,19 @@ const SwapPanel = ({
     [amountInMicro, chain.nativeDenom, fromAsset, nativeUsd, ustcUsd]
   )
 
-  const insufficientBalance = amountInMicro > 0n && amountInMicro > fromBalanceMicro
+  const insufficientBalance = Boolean(accountAddress) && amountInMicro > 0n && amountInMicro > fromBalanceMicro
   const invalidSwapAmount = amountInMicro > 0n && swapAmountMicro <= 0n
 
   // Don't display or submit an earlier quote while the next input is debouncing.
-  const quotes = useMemo(() => !unitsReady || swapAmountMicro <= 0n ? [] :
+  const quotes = useMemo(() => !unitsReady || unsupportedNativeInput || swapAmountMicro <= 0n ? [] :
     receivedQuotes.filter(({ hops }) => {
+      if (nativeSigner && hops.length !== 1) return false
       const first = hops[0]
       const last = hops.at(-1)
       return first?.amountIn === swapAmountMicro && first.offerAsset.id === fromAsset.id &&
         first.offerAsset.decimals === fromAsset.decimals && last?.askAsset.id === toAsset.id &&
         last.askAsset.decimals === toAsset.decimals
-    }), [unitsReady, receivedQuotes, swapAmountMicro, fromAsset, toAsset])
+    }), [unitsReady, receivedQuotes, swapAmountMicro, fromAsset, toAsset, nativeSigner, unsupportedNativeInput])
   const bestQuote = useMemo(() => {
     if (!quotes.length) return undefined
     return [...quotes].sort((a, b) =>
@@ -1332,6 +1341,12 @@ const SwapPanel = ({
   }, [bestQuote, quotes, selectedDexId])
 
   const feeQuote = selectedQuote
+  // Invalidate pending simulation/sequence lookups when the visible review
+  // changes, including on navigation away from this swap.
+  const reviewVersion = useRef(0)
+  useLayoutEffect(() => () => {
+    reviewVersion.current += 1
+  }, [accountAddress, connectorId, chainKey, amountInMicro, platformFeeBps, selectedQuote, slippageBps])
 
   const hasAmountInput = amountInMicro > 0n
   const hasQuotePreview = hasAmountInput && Boolean(selectedQuote)
@@ -1483,7 +1498,7 @@ const SwapPanel = ({
   useEffect(() => {
     let cancelled = false
 
-    if (swapAmountMicro <= 0n) {
+    if (swapAmountMicro <= 0n || unsupportedNativeInput) {
       setQuotes((current) => (current.length ? [] : current))
       setQuoteError(undefined)
       setQuoteLoading(false)
@@ -1523,7 +1538,7 @@ const SwapPanel = ({
         const routeCandidates = buildSwapRouteCandidates({
           activeDexIds,
           askAssetKey: toRegistryAssetKey(quoteToAsset),
-          maxTwoHopRoutes: chainKey === "luna" ? 6 : 0,
+          maxTwoHopRoutes: chainKey === "luna" && !nativeSigner ? 6 : 0,
           offerAssetKey: toRegistryAssetKey(quoteFromAsset),
           pairs: dexPairs
         })
@@ -1653,7 +1668,9 @@ const SwapPanel = ({
         if (!nextQuotes.length) {
           setQuotes([])
           setQuoteError(
-            isPairOnly
+            nativeSigner && !isPairOnly
+              ? "No direct quote available. For multi-hop routes, try the wallet’s native Swap."
+              : isPairOnly
               ? "No on-chain quote available from this pool."
               : "No on-chain quote available from supported DEXes."
           )
@@ -1692,6 +1709,8 @@ const SwapPanel = ({
     dexPairs,
     dexes,
     isPairOnly,
+    nativeSigner,
+    unsupportedNativeInput,
     pairOnly,
     pairOnlyDex,
     quoteFromAsset,
@@ -1712,10 +1731,6 @@ const SwapPanel = ({
         platformFeeMicro > 0n,
         chain.runtime.gasPriceStep.average
       )
-    const networkRewardFee =
-      chainKey === "luna" && autoDistributionSupported
-        ? splitRevenueFee(platformFeeMicro).networkRewards
-        : 0n
     const displayedFeeMicro =
       networkRewardFee > estimatedFeeMicro
         ? networkRewardFee
@@ -1731,8 +1746,7 @@ const SwapPanel = ({
   }, [
     chain.displayDenom,
     chain.runtime.gasPriceStep.average,
-    autoDistributionSupported,
-    chainKey,
+    networkRewardFee,
     feeQuote,
     platformFeeMicro,
     swapAmountMicro
@@ -1766,8 +1780,11 @@ const SwapPanel = ({
   }
 
   const handleConnect = async () => {
-    if (!selectedConnector) return
     setSubmitError(undefined)
+    if (!selectedConnector) {
+      setConnectOpen(true)
+      return
+    }
     await connect(selectedConnector.id)
   }
 
@@ -1797,6 +1814,7 @@ const SwapPanel = ({
       return
     }
 
+    const review = reviewVersion.current
     if (!(await startTx("Swap"))) return
     setSubmitError(undefined)
     setSubmitLoading(true)
@@ -1839,6 +1857,16 @@ const SwapPanel = ({
         ...swapMessages
       ]
       const hash = await signAndBroadcastSwapFast({
+        beforeSign: () => {
+          if (
+            review !== reviewVersion.current ||
+            swapFeeBps(connectorId) !== platformFeeBps ||
+            selectedQuote.hops[0]?.amountIn !== swapAmountMicro ||
+            unsupportedNativeInput || (nativeSigner && selectedQuote.hops.length !== 1)
+          ) {
+            throw new Error("The wallet or quote changed. Review a fresh quote before signing.")
+          }
+        },
         client,
         chainId: chain.chainId,
         fallbackGas: estimateFallbackGas(
@@ -1880,7 +1908,7 @@ const SwapPanel = ({
               <p className={styles.formHint}>
                 {embedded ? "Slippage tolerance" : isPairOnly
                   ? "Swap directly through this pool."
-                  : `Aggregated on-chain quotes across ${chain.name} DEX routes.`}
+                  : `Slippage tolerance · ${chain.name}`}
               </p>
               <div className={styles.slippageControl}>
                 {SLIPPAGE_OPTIONS.map((item) => (
@@ -1958,7 +1986,7 @@ const SwapPanel = ({
                 <div className={styles.fieldFooter}>
                   <span>
                     Balance:{" "}
-                    {!fromAsset.decimalsVerified ? "--" : formatTokenAmount(
+                    {!accountAddress || !fromAsset.decimalsVerified ? "--" : formatTokenAmount(
                       fromBalanceMicro.toString(),
                       fromAsset.decimals,
                       6
@@ -2068,7 +2096,7 @@ const SwapPanel = ({
                 <div className={styles.fieldFooter}>
                   <span>
                     Balance:{" "}
-                    {!toAsset.decimalsVerified ? "--" : formatTokenAmount(
+                    {!accountAddress || !toAsset.decimalsVerified ? "--" : formatTokenAmount(
                       toBalanceMicro.toString(),
                       toAsset.decimals,
                       6
@@ -2080,6 +2108,23 @@ const SwapPanel = ({
                 </div>
               </div>
             </div>
+
+            <div className={styles.feeNotice} data-testid="swap-fee">
+              <span>
+                Burrito fee <strong>{(Number(platformFeeBps) / 100).toFixed(2)}%</strong>
+                {amountInMicro > 0n
+                  ? ` · ${fromMicroAmount(platformFeeMicro, fromAsset.decimals)} ${fromAsset.symbol} included`
+                  : " included in your input"}
+              </span>
+              <Link to="/terms#swap-fees" target={nativeSigner ? undefined : "_blank"} rel="noopener noreferrer">
+                Terms of Use
+              </Link>
+            </div>
+            {networkRewardFee > 0n ? (
+              <div className={styles.feeNotice}>
+                {fromMicroAmount(networkRewardFee, fromAsset.decimals)} {fromAsset.symbol} of this fee counts toward the network fee.
+              </div>
+            ) : null}
 
             {hasQuotePreview ? (
               <section className={styles.quoteAccordion}>
@@ -2096,7 +2141,7 @@ const SwapPanel = ({
                       : `${bestQuote?.label ?? "--"} · Impact ${priceImpactDisplay}`}
                   </span>
                   <span className={styles.quoteAccordionMeta}>
-                    Fee {feeLoading ? "Estimating..." : feeDisplay}
+                    Network {feeLoading ? "Estimating..." : feeDisplay}
                   </span>
                   <span className={styles.quoteAccordionToggle}>
                     {advancedOpen ? "Hide details ▴" : "Show details ▾"}
@@ -2129,17 +2174,13 @@ const SwapPanel = ({
                         <strong>{(Number(slippageBps) / 100).toFixed(2)}%</strong>
                       </div>
                       <div>
-                        <label>Estimated fee</label>
+                        <label>Estimated network fee</label>
                         <strong>{feeLoading ? "Estimating..." : feeDisplay}</strong>
                       </div>
                       <div>
-                        <label>Platform fee ({(Number(PLATFORM_FEE_BPS) / 100).toFixed(2)}%)</label>
+                        <label>Swap input after fee</label>
                         <strong>
-                          {`${formatTokenAmount(
-                            platformFeeMicro.toString(),
-                            fromAsset.decimals,
-                            6
-                          )} ${fromAsset.symbol}`}
+                          {fromMicroAmount(swapAmountMicro, fromAsset.decimals)} {fromAsset.symbol}
                         </strong>
                       </div>
                       <div>
@@ -2215,6 +2256,9 @@ const SwapPanel = ({
             {invalidSwapAmount ? (
               <p className={styles.error}>Amount too small after platform fee.</p>
             ) : null}
+            {unsupportedNativeInput ? (
+              <p className={styles.error}>This wallet cannot review this input asset on Web Swap. Choose another asset.</p>
+            ) : null}
             {quoteError ? <p className={styles.error}>{quoteError}</p> : null}
             {submitError ? <p className={styles.error}>{submitError}</p> : null}
             {lastTxHash ? (
@@ -2242,18 +2286,24 @@ const SwapPanel = ({
               toAssetId={toAsset.id}
             />
 
+            {connectOpen ? (
+              <Suspense fallback={null}>
+                <ConnectModal open onClose={() => setConnectOpen(false)} />
+              </Suspense>
+            ) : null}
+
             {!accountAddress ? (
               <button
                 className={`uiButton uiButtonPrimary ${styles.submitButton}`}
                 type="button"
-                onClick={handleConnect}
-                disabled={!selectedConnector}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true })
+                  void handleConnect()
+                }}
               >
                 {selectedConnector
                   ? `Connect ${selectedConnector.label}`
-                  : embedded
-                    ? "Connect wallet first"
-                    : "Wallet unavailable"}
+                  : "Connect wallet"}
               </button>
             ) : (
               <button

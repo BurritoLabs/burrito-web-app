@@ -31,6 +31,7 @@ const loadStake = () => import("../pages/Stake")
 const loadGovernance = () => import("../pages/Governance")
 const loadContract = () => import("../pages/Contract")
 const loadPrivacy = () => import("../pages/Privacy")
+const loadTerms = () => import("../pages/Terms")
 
 const Dashboard = lazy(loadDashboard)
 const Wallet = lazy(loadWallet)
@@ -48,6 +49,7 @@ const ProposalDetails = lazy(() => import("../pages/ProposalDetails"))
 const ProposalNew = lazy(() => import("../pages/ProposalNew"))
 const Contract = lazy(loadContract)
 const Privacy = lazy(loadPrivacy)
+const Terms = lazy(loadTerms)
 const NotFound = lazy(() => import("../pages/NotFound"))
 
 const renderPage = (Component: ComponentType) => (
@@ -159,6 +161,7 @@ const appRoutes = [
   { path: "/gov", element: renderPage(Governance) },
   { path: "/contract", element: renderPage(Contract) },
   { path: "/privacy", element: renderPage(Privacy) },
+  { path: "/terms", element: renderPage(Terms) },
   { path: "*", element: renderPage(NotFound) }
 ]
 

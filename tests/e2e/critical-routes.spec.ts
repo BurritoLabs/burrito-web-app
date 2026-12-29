@@ -17,6 +17,7 @@ const routes = [
   ["/rewards", "Withdraw rewards"],
   ["/commission", "Withdraw commission"],
   ["/privacy", "Privacy Policy"],
+  ["/terms", "Terms of Use"],
   ["/audit-not-found", "404"]
 ] as const
 

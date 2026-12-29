@@ -90,6 +90,11 @@ export const getRouteMetadata = (pathname: string): RouteMetadataValue => {
       title: "Privacy Policy | Burrito",
       description:
         "Learn how the non-custodial Burrito wallet processes local wallet data, public blockchain information, and network metadata."
+    },
+    "/terms": {
+      title: "Terms of Use | Burrito",
+      description:
+        "Read the terms for Burrito Wallet and Web Swap, including swap fees, transaction approvals, third-party routes and risks."
     }
   }
   const route = routes[path]

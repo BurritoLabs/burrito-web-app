@@ -77,6 +77,10 @@ const Aside = () => {
             <DocsIcon />
             Privacy
           </Link>
+          <Link className={styles.link} to="/terms">
+            <DocsIcon />
+            Terms of Use
+          </Link>
         </div>
 
         <div className={styles.community}>

@@ -20,6 +20,7 @@ const UNSIGNED_INTEGER = /^(0|[1-9][0-9]*)$/
 
 type NativeBridge = {
   version: number
+  readonly swapFeeBps?: number
   request: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   cancelPending?: () => void
 }
